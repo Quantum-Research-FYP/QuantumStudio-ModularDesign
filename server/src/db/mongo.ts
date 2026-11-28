@@ -17,16 +17,18 @@ function maskUri(uri: string): string {
 
 let client: MongoClient | null = null;
 let db: Db | null = null;
+let memoryServer: { stop: () => Promise<boolean> } | null = null;
 
 /**
  * Initializes the MongoDB client connection.
  * Fails fast with a clear error if MONGODB_URI is missing or connection fails.
+ * In development, automatically falls back to an in-memory MongoDB instance if local MongoDB is not running.
  * Credentials/URI are never logged in cleartext.
  */
 export async function connectMongo(): Promise<Db> {
   const uri = process.env.MONGODB_URI;
 
-  if (!uri) {
+  if (!uri && process.env.NODE_ENV !== 'development') {
     console.error(
       '[db] MONGODB_URI environment variable is not set. ' +
         'Provide a valid MongoDB connection string (e.g. mongodb+srv://user:pass@host/db).',
@@ -36,10 +38,23 @@ export async function connectMongo(): Promise<Db> {
 
   const dbName = process.env.MONGODB_DB_NAME || DEFAULT_DB_NAME;
 
+  if (uri === 'memory' || process.env.USE_MEMORY_DB === 'true') {
+    console.log('[db] Starting in-memory MongoDB server...');
+    const { MongoMemoryServer } = await import('mongodb-memory-server');
+    memoryServer = await MongoMemoryServer.create();
+    const memUri = memoryServer.getUri();
+    client = new MongoClient(memUri);
+    await client.connect();
+    db = client.db(dbName);
+    console.log(`[db] Connected to in-memory MongoDB at ${memUri}`);
+    return db;
+  }
+
   try {
-    client = new MongoClient(uri, {
-      connectTimeoutMS: CONNECT_TIMEOUT_MS,
-      serverSelectionTimeoutMS: CONNECT_TIMEOUT_MS,
+    const isDev = process.env.NODE_ENV === 'development';
+    client = new MongoClient(uri || 'mongodb://localhost:27017/quantum_studio', {
+      connectTimeoutMS: isDev ? 3000 : CONNECT_TIMEOUT_MS,
+      serverSelectionTimeoutMS: isDev ? 3000 : CONNECT_TIMEOUT_MS,
     });
 
     await client.connect();
@@ -48,11 +63,30 @@ export async function connectMongo(): Promise<Db> {
     db = client.db(dbName);
     await db.command({ ping: 1 });
 
-    console.log(`[db] Connected to MongoDB database "${dbName}" at ${maskUri(uri)}`);
+    console.log(`[db] Connected to MongoDB database "${dbName}" at ${maskUri(uri || '')}`);
     return db;
   } catch (err) {
+    if (
+      process.env.NODE_ENV === 'development' &&
+      (!uri || uri.includes('localhost') || uri.includes('127.0.0.1'))
+    ) {
+      console.warn('[db] Local MongoDB unreachable. Spawning in-memory MongoDB for development...');
+      try {
+        const { MongoMemoryServer } = await import('mongodb-memory-server');
+        memoryServer = await MongoMemoryServer.create();
+        const memUri = memoryServer.getUri();
+        client = new MongoClient(memUri);
+        await client.connect();
+        db = client.db(dbName);
+        console.log(`[db] Connected to in-memory MongoDB database at ${memUri}`);
+        return db;
+      } catch (memErr) {
+        console.error('[db] Failed to start in-memory MongoDB:', memErr);
+      }
+    }
+
     const message = err instanceof Error ? err.message : String(err);
-    console.error(`[db] Failed to connect to MongoDB (${maskUri(uri)}): ${message}`);
+    console.error(`[db] Failed to connect to MongoDB (${maskUri(uri || '')}): ${message}`);
     process.exit(1);
   }
 }
@@ -88,5 +122,10 @@ export async function closeMongo(): Promise<void> {
     client = null;
     db = null;
     console.log('[db] MongoDB connection closed.');
+  }
+  if (memoryServer) {
+    await memoryServer.stop();
+    memoryServer = null;
+    console.log('[db] In-memory MongoDB stopped.');
   }
 }
