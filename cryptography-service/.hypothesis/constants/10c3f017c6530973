@@ -1,0 +1,4 @@
+# file: /Users/macos/Desktop/QuantumStudio-ModularDesign/cryptography-service/app/algorithms/registry.py
+# hypothesis_version: 6.151.0
+
+[512, 768, 1024, 2048, 65537, 'C / Python CFFI', 'Classical security', 'Curve25519', 'ECDH P-256', 'ECDSA-P256', 'Ed25519', 'Elliptic curve', 'FIPS 203', 'FIPS 204', 'ML-DSA', 'ML-KEM', 'Module lattice', 'P-256', 'RSA', 'RSA-PSS-2048', 'X25519', 'algorithmId', 'artifactSizes', 'available', 'category', 'ciphertext', 'contractVersion', 'cryptography', 'cryptography-x25519', 'custom', 'decapsulate', 'derive', 'encapsulate', 'family', 'id', 'kem', 'key-agreement', 'keygen', 'language', 'library', 'libraryVersion', 'name', 'operations', 'optimization', 'parameterSet', 'pqcrypto', 'privateKey', 'protocolWireVersion', 'publicKey', 'securityClaim', 'sharedSecret', 'sign', 'signature', 'sourceReference', 'sourceRevision', 'standardization', 'verify']

@@ -23,11 +23,14 @@ import { createGitHubRouter } from './integrations/github-router.js';
 import { createSpinqRouter } from './integrations/spinq-router.js';
 import { createExecutionRouter } from './execution/router.js';
 import { createQmlRouter } from './qml/router.js';
+import { createCryptographyRouter } from './cryptography/router.js';
+import { ensureCryptoIndexes } from './cryptography/repository.js';
+import { createCryptoJobRunner } from './cryptography/runner.js';
 
 const PORT = parseInt(process.env.PORT || '3001', 10);
 
 /** Create the Express app wired to the given MongoDB Db instance. */
-export function createApp(database: Db, onJobCreated?: () => void) {
+export function createApp(database: Db, onJobCreated?: () => void, onCryptoJobCreated?: () => void) {
   const app = express();
 
   // Security headers
@@ -107,6 +110,15 @@ export function createApp(database: Db, onJobCreated?: () => void) {
   app.use('/api/integrations/github', createGitHubRouter(database));
   app.use('/api/execution', createExecutionRouter(database, onJobCreated));
   app.use('/api/qml', createQmlRouter());
+  app.use('/api/cryptography', createCryptographyRouter(database, { onJobCreated: onCryptoJobCreated }));
+
+  // Preserve structured cryptography errors even when CORS or JSON parsing fails before routing.
+  app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!req.path.startsWith('/api/cryptography')) return next(error);
+    const parseError = error as { type?: string; message?: string };
+    const status = parseError.type === 'entity.too.large' ? 413 : parseError.message?.startsWith('CORS:') ? 403 : parseError.type === 'entity.parse.failed' ? 400 : 500;
+    res.status(status).json({ error: status === 500 ? 'Cryptography request could not be completed.' : 'Request body or origin is not allowed.', errorCode: status === 500 ? 'CRYPTO_INTERNAL_ERROR' : 'CRYPTO_INVALID_REQUEST' });
+  });
 
   return app;
 }
@@ -120,9 +132,14 @@ if (isMainModule || process.env.START_SERVER === 'true') {
   connectMongo()
     .then(async (database) => {
       await ensureIndexes(database);
+      await ensureCryptoIndexes(database);
       const jobRunner = createJobRunner(database);
-      const app = createApp(database, () => jobRunner.nudge());
+      const cryptoRunner = createCryptoJobRunner(database);
+      const app = createApp(database, () => jobRunner.nudge(), () => cryptoRunner.nudge());
       jobRunner.start();
+      cryptoRunner.start();
+      process.once('SIGTERM', () => cryptoRunner.stop());
+      process.once('SIGINT', () => cryptoRunner.stop());
       app.listen(PORT, () => {
         console.log(`Server listening on http://localhost:${PORT}`);
       });

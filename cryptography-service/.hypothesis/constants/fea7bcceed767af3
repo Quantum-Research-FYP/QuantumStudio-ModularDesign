@@ -1,0 +1,4 @@
+# file: /Users/macos/Desktop/QuantumStudio-ModularDesign/cryptography-service/app/evaluation/timing.py
+# hypothesis_version: 6.151.0
+
+[1.959963984540054, 4.5, 512, 65537, 'INCONCLUSIVE', 'KEM decapsulation', 'Key derivation', 'POTENTIAL ISSUE', 'classes', 'cohenD', 'controls', 'degreesOfFreedom', 'differenceNs', 'negative', 'operation', 'positive', 'raw', 'repetition', 'seed', 'statistics', 't']

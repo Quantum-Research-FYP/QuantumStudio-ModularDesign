@@ -17,6 +17,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,json,md}\"",
     "test": "npm run test --workspace=client && npm run test --workspace=server",
     "test:client": "npm run test --workspace=client",
+    "test:crypto:smoke": "tsx scripts/cryptography-smoke.mts",
     "clean": "rm -rf client/dist server/dist node_modules/.cache"
   },
   "devDependencies": {

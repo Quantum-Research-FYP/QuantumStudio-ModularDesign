@@ -10,6 +10,15 @@
 
 ## Executive Feature Summary
 
+### Cryptography Research Lab
+
+The independent `/cryptography` research workspace adds an authenticated algorithm registry,
+cryptographic experiment configuration, worker execution, measured analytics and research exports.
+See the [installation and research guide](docs/cryptography-lab/README.md),
+[architecture](docs/cryptography-lab/architecture.md) and
+[implementation/verification status](docs/cryptography-lab/progress.md).
+The optional service does not replace or depend on the quantum/QML simulation service.
+
 ```
 +---------------------------------------------------------------------------------------------------+
 |                                     QUANTUM EXPERIMENT STUDIO                                     |

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { useEmbedded } from '../hooks/useEmbedded';
+import { ShieldCheck } from 'lucide-react';
 
 /* ------------------------------------------------------------------ */
 /* Icons                                                                */
@@ -255,8 +256,11 @@ const NAV_GROUPS = [
     items: [{ to: '/results', label: 'Run History', Icon: IconResults }],
   },
   {
-    label: 'Quantum ML',
-    items: [{ to: '/qml', label: 'QML Studio', Icon: IconBrain }],
+    label: 'Research',
+    items: [
+      { to: '/cryptography', label: 'Cryptography Lab', Icon: ShieldCheck },
+      { to: '/qml', label: 'QML Studio', Icon: IconBrain },
+    ],
   },
   {
     label: 'Library',
@@ -274,12 +278,25 @@ const NAV_GROUPS = [
 /* ------------------------------------------------------------------ */
 /* Component                                                            */
 /* ------------------------------------------------------------------ */
-export default function Header() {
+const compactSidebarQuery = '(max-width: 600px)';
+
+export default function Header({ compactOnNarrow = false }: { compactOnNarrow?: boolean }) {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
   const embedded = useEmbedded();
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const [narrow, setNarrow] = useState(() => window.matchMedia(compactSidebarQuery).matches);
+  const [compactExpanded, setCompactExpanded] = useState(false);
+  const compact = compactOnNarrow && narrow;
+  const isCollapsed = compact ? !compactExpanded : desktopCollapsed;
+
+  useEffect(() => {
+    const query = window.matchMedia(compactSidebarQuery);
+    const resize = () => setNarrow(query.matches);
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
 
   const handleLogout = async () => {
     await logout();
@@ -289,7 +306,7 @@ export default function Header() {
   const initials = user?.email ? user.email[0].toUpperCase() : '?';
 
   return (
-    <aside className={`app-sidebar ${isCollapsed ? 'app-sidebar--collapsed' : ''}`}>
+    <aside className={`app-sidebar${isCollapsed ? ' app-sidebar--collapsed' : ''}${compact && compactExpanded ? ' app-sidebar--compact-expanded' : ''}`}>
       {/* Brand & Toggle */}
       <div className="app-sidebar__header">
         <Link to="/" className="app-sidebar__brand">
@@ -307,7 +324,8 @@ export default function Header() {
         </Link>
         <button
           className="app-sidebar__collapse-btn"
-          onClick={() => setIsCollapsed(!isCollapsed)}
+          aria-expanded={!isCollapsed}
+          onClick={() => compact ? setCompactExpanded(!compactExpanded) : setDesktopCollapsed(!desktopCollapsed)}
           title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {isCollapsed ? <IconChevronRight /> : <IconChevronLeft />}
@@ -324,6 +342,8 @@ export default function Header() {
                 <li key={to}>
                   <NavLink
                     to={to}
+                    aria-label={label}
+                    onClick={compact ? () => setCompactExpanded(false) : undefined}
                     className={({ isActive }) =>
                       `sidebar-nav-link${isActive ? ' sidebar-nav-link--active' : ''}`
                     }

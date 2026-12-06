@@ -1,0 +1,4 @@
+# file: /Users/macos/Desktop/QuantumStudio-ModularDesign/cryptography-service/app/benchmarking/statistics.py
+# hypothesis_version: 6.151.0
+
+[0.0, 0.025, 0.1, 0.25, 0.75, 0.9, 0.95, 0.975, 0.99, 5000, 230204, 'confidenceInterval95', 'count', 'descriptive-only', 'estimated', 'higher-variation', 'inferenceStatus', 'iqr', 'lower-variation', 'max', 'mean', 'median', 'min', 'p90', 'p95', 'p99', 'q1', 'q3', 'stability', 'standardError', 'stddev', 'variance']

@@ -1,0 +1,37 @@
+# Phase 3 methodology and Linux worker verification
+
+Engine 3.0.0 emits schema 3. Stored schema 1 and 2 results remain readable. The adapter contract and gateway ownership boundary are unchanged. The worker has separate collectors for process CPU, Linux perf counters, Python allocation tracing, and Linux powercap. An added collector implements capability discovery, initialization, start, checkpoint if needed, stop, collection, and cleanup, then registers in the collector registry.
+
+## Modes and measurement boundaries
+
+| Mode | Measurements and scope |
+| --- | --- |
+| Standard | Phase 2 wall and process CPU samples, RSS, artifacts, throughput, and lightweight process resource snapshots. No Linux PMU, powercap, or Python allocation tracing is active. |
+| Hardware counters | Linux `perf_event_open` events for the measured calling thread. Counter batches must last at least 1 ms. Energy and Python tracing are inactive. |
+| Hardware energy | Powercap zones are sampled around the batch and periodically during it. PMU and Python tracing are inactive. Energy needs at least 50 ms and a change of at least 10 reported microjoules. |
+| Detailed memory | `tracemalloc` traces live Python-managed allocations, with virtual and resident process memory reported separately. Energy and PMU are inactive. |
+
+As in [Phase 2](./methodology-v2.md), setup and warmups precede the measurement window. Each operation/input/repetition uses a fresh process. Batching brackets the configured repetitions of the primitive within each case; the engine never changes the operation count silently. Increase iterations for short hardware batches within the existing admission limits. The timer-control sample is the median of 31 adjacent clock-read differences. Hook and checkpoint durations describe instrument control overhead and are not subtracted. Raw profiled per-operation times remain available as diagnostics. The engine excludes them from standard timing aggregates and baseline ratios.
+
+CPU utilization is `(process user time + process system time) / rusage-bracket wall time × 100`. The rusage bracket is inside the intrusive collector hooks. One logical CPU is 100%, and a multithreaded process can exceed it. Very short batches are subject to CPU-accounting resolution. Linux logical-core utilization is a separate host-wide estimate from `/proc/stat` for the first allowed logical CPU (or the selected CPU when pinned). It includes other tasks and may lack adequate tick resolution. Linux frequency is a point observation from cpufreq for that same CPU, not an operation-averaged frequency. The worker records observed affinity, load averages, and version/architecture metadata. Core utilization or frequency can be unavailable even when process utilization is available.
+
+RSS includes runtime, libraries, earlier setup and collector storage. Virtual memory is address space, which can be much larger than resident memory. Traced live bytes and blocks include Python benchmark scaffolding, and the filename profile is a capped snapshot of live Python allocations. It does not provide native allocation or free counts, exact stack usage, or a complete lifetime allocation trace. Massif and Heaptrack are candidates for offline native builds. Compiler-generated stack-usage reports are static estimates and need a separately reviewed build. Merely installing one of these tools does not activate a worker collector.
+
+## Linux counters and energy
+
+The native syscall is selected for Linux x86-64 and ARM64. The worker probes the actual event with its service identity. It uses per-thread events, a user-space filter, and no inheritance. Generic hardware events are translated by the kernel and PMU. Event type/config, raw values, and enabled/running time are retained. Counts are scaled only when running time is at least 90% of enabled time. IPC, CPI, miss rates, and per-operation counter estimates require unmultiplexed constituent readings; zero denominators stay unavailable. Enable and disable operations are sequential, so the batch duration threshold matters. The bracket includes interpreter, wrapper and clock-read work. [Linux perf_event_open ABI](https://man7.org/linux/man-pages/man2/perf_event_open.2.html)
+
+The worker discovers readable powercap zones (package, core, DRAM, system where exposed, or other). The headline uses the first readable package zone; zone totals remain separated in raw evidence because domains can overlap. Samples retain counter endpoints, read counts, wrap counts, declared range and maximum sample gap. Wrap deltas use the declared range. Gaps that could hide a full wrap under the documented 2 kW guard are rejected. That guard is a measurement policy, not a measured power rating. The reported Joules, J/op, average watts and ops/J include other workloads and idle power in the relevant domain. No energy is estimated from timing or CPU utilization. [Linux powercap ABI](https://www.kernel.org/doc/html/latest/power/powercap/powercap.html)
+
+## Reproducibility and exports
+
+JSON retains each collector's version, scope, raw data, metric state, and instrumentation overhead. Profiling CSV publishes case measurements with explicit state and scope. Environment JSON carries the configuration and capability snapshot. Aggregate and baseline CSV use matched operation and size. Counter baselines require the same single logical CPU, and energy baselines require the same powercap domain. Cross-run comparisons flag changes in methodology, profiler choice, affinity, or environment. Inference still uses fresh-process estimates under the Phase 2 threshold. Shared hardware and thermals can affect all process samples.
+
+## Native Linux deployment checklist
+
+1. Start the existing documented Uvicorn worker as a dedicated unprivileged identity on a supported native Linux host with the matching gateway token. Prefer loopback or an authenticated private deployment. Run one Uvicorn process and keep the worker separate from unrelated load.
+2. Verify availability using the worker's authenticated capabilities endpoint as the actual service identity. Compare a suitable long CPU-bound test with `perf stat -e cycles,instructions -- <reviewed workload>` where permitted. Confirm PMU event interpretations for the target CPU and compare repeated measurements. Prefer existing account policy. If absolutely necessary, have the host administrator review a narrow perf policy for this dedicated service; avoid blanket privileges.
+3. For energy, review narrowly scoped read access to the intended powercap zones. Confirm the zone identity, range and update cadence with a long independent CPU workload. Leave unavailable zones disabled.
+4. For the existing Docker profile, inspect the worker identity, read-only root, dropped capabilities, internal network, PID/CPU/memory limits, and the actual cgroup state. Run worker cancellation/timeout tests under load. Confirm no descendants survive and the worker accepts a later job. If the PMU is unavailable under the runtime's default security profile, use the dedicated native worker. Docker Desktop does not imply access to physical counters.
+
+Keep existing Docker restrictions. No privileged container, Docker socket, or unrestricted root access is required. Linux deployment checks require a Linux deployment host and were unavailable on the macOS development host. Phase 2 limits on deterministic ML-DSA key generation and signing still apply.
