@@ -44,7 +44,10 @@ def test_real_adapter_correctness_and_negative_inputs(identifier):
 
 def test_registry_exposes_actual_versions_and_custom_adapter():
     items = catalog()
-    assert len(items) == 13
+    assert len(items) == 15
+    assert {item["name"] for item in items if item["standardization"] == "FIPS 205"} == {
+        "SLH-DSA-SHA2-128s", "SLH-DSA-SHA2-128f",
+    }
     assert any(item["id"] == "cryptography-ecdh-p256" and item["protocolWireVersion"] == 1 for item in items)
     assert all(item["available"] and item["libraryVersion"] and item["contractVersion"] == 1 for item in items)
     assert next(item for item in items if item["id"] == "example-reviewed-ed25519")["custom"]
@@ -344,7 +347,7 @@ def test_http_auth_capabilities_validation_and_body_limits(monkeypatch):
         assert client.get("/health").json()["status"] == "ok"
         caps = client.get("/capabilities").json()
         assert any(m["id"] == "cpuCycles" and not m["supported"] for m in caps["metrics"])
-        assert len(client.get("/implementations").json()["items"]) == 13
+        assert len(client.get("/implementations").json()["items"]) == 15
         assert any(p["id"] == "loopback" and p["supported"] for p in caps["protocols"]["network"])
         assert client.post("/implementations/example-reviewed-ed25519/validate", json={}).json()["executable"]
         assert not client.post("/implementations/arbitrary-import/validate", json={}).json()["executable"]

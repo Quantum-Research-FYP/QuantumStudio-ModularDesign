@@ -3,6 +3,7 @@ import { type Db, MongoServerError } from 'mongodb';
 import { cryptoConfig, CryptoError, missing } from './config.js';
 import type { Experiment, Implementation, Job, Registration, Result } from './types.js';
 import { ensureResearchIndexes } from './research.js';
+import { ensureStudioIndexes } from './studio-projects.js';
 
 export const CRYPTO_COLLECTIONS = {
   experiments: 'cryptography_experiments', jobs: 'cryptography_jobs',
@@ -10,13 +11,13 @@ export const CRYPTO_COLLECTIONS = {
 } as const;
 export type ExperimentDoc = Experiment & { _id: string; quotaSlot: number; deletedAt: Date | null; expiresAt?: Date };
 export type JobDoc = Job & {
-  _id: string; ownerId: string; experimentId: string; active: boolean; quotaSlot: number; runNumber: number;
+  _id: string; ownerId: string; experimentId: string; active: boolean; quotaSlot: number; runNumber: number; holdsRunSlot?: boolean;
   snapshot: Pick<Experiment, 'name' | 'description' | 'configuration' | 'experimentType'> & { implementations: Implementation[] };
   cancelRequested: boolean; cancelPending: boolean; leaseToken?: string; leaseUntil: Date;
   nextPollAt: Date; deadlineAt?: Date; expiresAt?: Date;
 };
 type RegistrationDoc = Registration & { _id: string; ownerId: string; createdAt: string };
-const duplicate = (error: unknown) => error instanceof MongoServerError && error.code === 11000;
+const duplicate = (error: unknown): error is MongoServerError => error instanceof MongoServerError && error.code === 11000;
 
 export async function ensureCryptoIndexes(db: Db) {
   const e = db.collection(CRYPTO_COLLECTIONS.experiments), j = db.collection(CRYPTO_COLLECTIONS.jobs);
@@ -26,6 +27,7 @@ export async function ensureCryptoIndexes(db: Db) {
   await e.createIndex({ ownerId: 1, quotaSlot: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
   await j.createIndex({ experimentId: 1 }, { unique: true, partialFilterExpression: { active: true } });
   await j.createIndex({ ownerId: 1, quotaSlot: 1 }, { unique: true, partialFilterExpression: { active: true } });
+  await j.createIndex({ ownerId: 1, holdsRunSlot: 1 }, { unique: true, partialFilterExpression: { holdsRunSlot: true } });
   await j.createIndex({ experimentId: 1, runNumber: 1 }, { unique: true });
   await j.createIndex({ active: 1, nextPollAt: 1, leaseUntil: 1 });
   await j.createIndex({ cancelPending: 1, nextPollAt: 1, leaseUntil: 1 });
@@ -35,6 +37,7 @@ export async function ensureCryptoIndexes(db: Db) {
   // createIndex also durably creates the collections, including an initially empty catalog.
   await db.collection(CRYPTO_COLLECTIONS.catalog).createIndex({ updatedAt: 1 });
   await ensureResearchIndexes(db);
+  await ensureStudioIndexes(db);
 }
 
 export function publicExperiment(doc: ExperimentDoc): Experiment {
@@ -48,6 +51,8 @@ export function publicJob(doc: JobDoc): Job {
     error: doc.error, logs: doc.logs, ...(doc.result ? { result: doc.result } : {}),
   };
 }
+
+const runInProgress = () => new CryptoError(409, 'CRYPTO_ACTIVE_JOB', 'You can run one cryptography test at a time. Wait for your current run to finish or cancel it.');
 
 export function createCryptoRepository(db: Db) {
   const experiments = db.collection<ExperimentDoc>(CRYPTO_COLLECTIONS.experiments);
@@ -67,8 +72,12 @@ export function createCryptoRepository(db: Db) {
     await experiment(ownerId, doc.experimentId);
     return doc;
   }
+  function activeRun(ownerId: string) {
+    // Include pending worker cleanup and jobs created before per-user slots were introduced.
+    return jobs.findOne({ ownerId, $or: [{ active: true }, { cancelPending: true }] });
+  }
   return {
-    experiments, jobs, registrations, experiment, job,
+    experiments, jobs, registrations, experiment, job, activeRun,
     async cleanupDeleted() {
       const deleted = await experiments.find({ deletedAt: { $ne: null }, expiresAt: { $exists: false } }).limit(100).toArray();
       for (const exp of deleted) {
@@ -109,27 +118,24 @@ export function createCryptoRepository(db: Db) {
     },
     async enqueue(ownerId: string, id: string, implementations: Implementation[]) {
       const exp = await experiment(ownerId, id);
-      if (await jobs.findOne({ experimentId: id, active: true })) throw new CryptoError(409, 'CRYPTO_ACTIVE_JOB', 'This experiment already has an active run.');
+      if (await activeRun(ownerId)) throw runInProgress();
       const runNumber = await jobs.countDocuments({ experimentId: id });
       if (runNumber >= cryptoConfig().maxRuns) throw new CryptoError(429, 'CRYPTO_RUN_QUOTA', 'Run history quota reached. Create a new experiment.');
       const jobId = randomUUID();
-      for (let quotaSlot = 0; quotaSlot < cryptoConfig().maxActiveJobs; quotaSlot++) {
-        const doc: JobDoc = {
-          _id: jobId, id: jobId, ownerId, experimentId: id, status: 'queued', active: true, quotaSlot, runNumber,
-          snapshot: { name: exp.name, description: exp.description, experimentType: exp.experimentType, configuration: exp.configuration, implementations },
-          progress: { completed: 0, total: 0 }, createdAt: new Date().toISOString(), logs: ['Job queued.'],
-          cancelRequested: false, cancelPending: false, leaseUntil: new Date(0), nextPollAt: new Date(),
-        };
-        try { await jobs.insertOne(doc); }
-        catch (error) {
-          if (!duplicate(error)) throw error;
-          if (await jobs.findOne({ experimentId: id, active: true })) throw new CryptoError(409, 'CRYPTO_ACTIVE_JOB', 'This experiment already has an active run.');
-          continue;
-        }
-        await experiments.updateOne({ _id: id, ownerId, deletedAt: null }, { $set: { status: 'queued', latestJobId: jobId, updatedAt: new Date().toISOString() }, $inc: { rowVersion: 1 } });
-        return doc;
+      const doc: JobDoc = {
+        _id: jobId, id: jobId, ownerId, experimentId: id, status: 'queued', active: true, holdsRunSlot: true, quotaSlot: 0, runNumber,
+        snapshot: { name: exp.name, description: exp.description, experimentType: exp.experimentType, configuration: exp.configuration, implementations },
+        progress: { completed: 0, total: 0 }, createdAt: new Date().toISOString(), logs: ['Job queued.'],
+        cancelRequested: false, cancelPending: false, leaseUntil: new Date(0), nextPollAt: new Date(),
+      };
+      try { await jobs.insertOne(doc); }
+      catch (error) {
+        if (!duplicate(error)) throw error;
+        if (error.keyPattern?.runNumber) throw new CryptoError(409, 'CRYPTO_RUN_CONFLICT', 'The run history changed. Try starting the experiment again.');
+        throw runInProgress();
       }
-      throw new CryptoError(429, 'CRYPTO_JOB_QUOTA', 'Active job quota reached.');
+      await experiments.updateOne({ _id: id, ownerId, deletedAt: null }, { $set: { status: 'queued', latestJobId: jobId, updatedAt: new Date().toISOString() }, $inc: { rowVersion: 1 } });
+      return doc;
     },
     async cancel(ownerId: string, id: string) {
       const existing = await job(ownerId, id);
@@ -152,7 +158,7 @@ export function createCryptoRepository(db: Db) {
     async finish(doc: JobDoc, status: 'completed' | 'failed' | 'cancelled', result?: Result, error?: string, cancelPending = false) {
       const finishedAt = new Date().toISOString();
       const updated = await jobs.updateOne({ _id: doc.id, active: true, leaseToken: doc.leaseToken, ...(status === 'completed' ? { cancelRequested: false } : {}) }, {
-        $set: { status, active: false, finishedAt, cancelPending, ...(result ? { result } : {}), ...(error ? { error } : {}), leaseUntil: new Date(0), nextPollAt: new Date(Date.now() + 1000) }, $unset: { leaseToken: '' }, $push: { logs: { $each: [`Job ${status}.`], $slice: -100 } },
+        $set: { status, active: false, holdsRunSlot: cancelPending && doc.holdsRunSlot === true, finishedAt, cancelPending, ...(result ? { result } : {}), ...(error ? { error } : {}), leaseUntil: new Date(0), nextPollAt: new Date(Date.now() + 1000) }, $unset: { leaseToken: '' }, $push: { logs: { $each: [`Job ${status}.`], $slice: -100 } },
       });
       if (updated.modifiedCount) await experiments.updateOne({ _id: doc.experimentId, latestJobId: doc.id, deletedAt: null }, { $set: { status, updatedAt: finishedAt }, $inc: { rowVersion: 1 } });
       return updated.modifiedCount === 1;

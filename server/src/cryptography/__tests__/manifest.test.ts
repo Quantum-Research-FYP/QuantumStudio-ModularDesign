@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseArtifact, parseManifest, packageChecks } from '../manifest.js';
+import { MAX_ARTIFACT_BYTES, parseArtifact, parseManifest, packageChecks } from '../manifest.js';
 
 const source = { files: [{ path: 'adapter.py', content: '# reviewed sample\n' }] };
 const manifest = {
@@ -32,6 +32,6 @@ describe('research manifest and source package', () => {
     }
     expect(() => parseArtifact({ files: [...source.files, { path: 'ADAPTER.py', content: 'different' }] })).toThrow();
     expect(() => parseArtifact({ files: [{ path: 'adapter.py', content: 'a\0b' }] })).toThrow();
-    expect(() => parseArtifact({ files: [{ path: 'adapter.py', content: 'x'.repeat(48 * 1024) }] })).toThrow();
+    expect(() => parseArtifact({ files: [{ path: 'adapter.py', content: 'x'.repeat(MAX_ARTIFACT_BYTES) }] })).toThrow();
   });
 });

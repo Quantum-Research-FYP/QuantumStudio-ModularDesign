@@ -19,9 +19,9 @@ The [Compose configuration](../docker-compose.yml) provides non-root execution, 
 
 ## Available implementations
 
-Discovery actually imports the static adapter factories. Installed PQCrypto 0.3.4 provides ML-KEM-512/768/1024 and ML-DSA-44/65/87. Cryptography 50.0.2 provides Ed25519, ECDSA P-256, RSA-PSS-2048 and X25519. A reviewed Ed25519 adapter illustrates the extension contract. It is not a novel cryptographic algorithm.
+Discovery imports the static adapter factories. PQCrypto 0.3.4 provides ML-KEM-512/768/1024 and ML-DSA-44/65/87. PyCryptodome 4.6.0 provides SLH-DSA-SHA2-128s and SLH-DSA-SHA2-128f. Cryptography 50.0.2 provides Ed25519, ECDSA P-256, RSA-PSS-2048, X25519, and ECDH P-256. A reviewed Ed25519 adapter illustrates the extension contract.
 
-PQC uses the maintained precompiled PQClean/CFFI binding release, not hand-written primitives. This MVP does **not** install liboqs-python or allow its runtime auto-download behavior. A separately reviewed liboqs adapter can implement the same contracts. SLH-DSA is not advertised as available: older SPHINCS+ names are not silently relabeled as FIPS 205. AES/AEAD, hashing and password-hashing contracts are defined but additional implementations are a later phase.
+The ML-KEM and ML-DSA adapters use the precompiled PQClean/CFFI binding. The SLH-DSA adapter uses single-threaded PyCryptodome with native hash acceleration and checks a pinned NIST ACVP key generation sample for each parameter set. AES/AEAD, hashing and password-hashing contracts are defined for future standalone implementations.
 
 ### Dependency provenance and licenses
 

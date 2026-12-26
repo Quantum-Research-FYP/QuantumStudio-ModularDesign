@@ -77,8 +77,8 @@ def authorize(config, grants):
 if __name__ == "__main__":
     import sys
     def checked_package(path):
-        if Path(path).stat().st_size > 100 * 1024:
-            raise ValueError("Package JSON exceeds 100 KiB")
+        if Path(path).stat().st_size > 256 * 1024:
+            raise ValueError("Package JSON exceeds 256 KiB")
         artifact = json.loads(Path(path).read_text(encoding="utf-8"))
         files = artifact.get("files") if isinstance(artifact, dict) else None
         if not isinstance(files, list) or not 1 <= len(files) <= 8 or set(artifact) != {"files"}:
@@ -94,8 +94,8 @@ if __name__ == "__main__":
                 raise ValueError("Source must be bounded UTF-8 text")
             seen.add(name.lower())
             size += len(name) + len(source.encode("utf-8")) + 2
-        if size > 48 * 1024:
-            raise ValueError("Package exceeds 48 KiB")
+        if size > 128 * 1024:
+            raise ValueError("Package exceeds 128 KiB")
         return artifact
 
     if len(sys.argv) != 3:

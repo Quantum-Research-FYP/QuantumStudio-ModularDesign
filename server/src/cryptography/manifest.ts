@@ -70,19 +70,19 @@ export function parseManifest(value: unknown) {
 }
 export type Manifest = ReturnType<typeof parseManifest>;
 
-export const MAX_ARTIFACT_BYTES = 48 * 1024;
-export function parseArtifact(value: unknown) {
+export const MAX_ARTIFACT_BYTES = 128 * 1024;
+export function parseArtifact(value: unknown, draft = false) {
   const p = record(value); exact(p, ['files']);
   const files = list(p.files, entry => {
     const f = record(entry); exact(f, ['path', 'content']);
     const path = match(f.path, /^[a-zA-Z0-9][a-zA-Z0-9_-]*\.(py|c|cpp|h|hpp|md|txt|json)$/, 80);
-    if (typeof f.content !== 'string' || !f.content.length || [...f.content].some(char => char.charCodeAt(0) < 32 && !'\t\n\r'.includes(char))
+    if (typeof f.content !== 'string' || (!draft && !f.content.length) || [...f.content].some(char => char.charCodeAt(0) < 32 && !'\t\n\r'.includes(char))
       || Buffer.from(f.content).toString('utf8') !== f.content) invalid('Source files must be valid bounded UTF-8 text.');
     return { path, content: f.content };
-  }, 8).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  }, 8, draft).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   if (new Set(files.map(f => f.path.toLowerCase())).size !== files.length) invalid('Duplicate package filenames.');
   const byteCount = files.reduce((sum, file) => sum + Buffer.byteLength(file.path) + Buffer.byteLength(file.content) + 2, 0);
-  if (byteCount > MAX_ARTIFACT_BYTES) invalid('Source package exceeds 48 KiB.');
+  if (byteCount > MAX_ARTIFACT_BYTES) invalid(`Source package exceeds ${MAX_ARTIFACT_BYTES / 1024} KiB.`);
   const hash = createHash('sha256');
   for (const file of files) hash.update(file.path).update('\0').update(file.content).update('\0');
   return { files, byteCount, digest: 'sha256:' + hash.digest('hex') };

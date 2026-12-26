@@ -89,6 +89,8 @@ export interface Result {
   methodologyVersion?: string; aggregates?: RepetitionAggregate[]; baselineComparisons?: BaselineComparison[];
   profiling?: { configuration: Profiling; capabilities: CapabilityMetric[] };
 }
+export type ActiveRun = { id: string; experimentId: string; name: string; status: 'queued' | 'running' | 'cancelling' };
+
 export interface Job {
   id: string; experimentId?: string; status: Exclude<Status, 'draft'>;
   progress: { completed: number; total: number; operation?: string; connectionsCompleted?: number; connectionsFailed?: number; lastVerifiedTarget?: string };
@@ -107,7 +109,7 @@ export interface Overview {
   service: { enabled: boolean; connected: boolean };
 }
 export interface Comparison {
-  items: { experiment: Experiment; result: Result }[]; comparable: boolean; warnings: string[];
+  items: { experiment: Experiment; result: Result }[]; comparable: boolean; workloadMatched?: boolean; warnings: string[];
 }
 export interface Registration {
   implementationId: string; name: string; version: string; description: string; researcher: string;

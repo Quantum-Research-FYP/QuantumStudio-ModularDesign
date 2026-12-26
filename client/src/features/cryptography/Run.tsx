@@ -1,21 +1,48 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Copy, Play, Square } from 'lucide-react';
+import { ChevronRight, Copy, Play, RefreshCw, Square } from 'lucide-react';
 import { api, CryptoApiError } from './api';
-import { useJob, useResource } from './hooks';
-import { date, errorMessage, terminal } from './utils';
-import { ArtifactSizes, LatencyChart, Performance, Resources, StatisticsTable } from './charts';
+import { useJob, useResource, useRunAvailability } from './hooks';
+import { errorMessage, number, terminal } from './utils';
+import { BenchmarkResults, benchmarkResultTabs, benchmarkSections } from './BenchmarkResults';
 import { ProtocolResults, protocolTabs } from './ProtocolLab';
-import { SecurityResults } from './SecurityEvaluation';
-import { ProfileResults } from './Profiling';
-import { Empty, ExportButton, Findings, JsonView, Modal, Notice, PageTitle, Panel, ResourceState, StatusBadge } from './components';
+import { SecurityResults, securityResultSections } from './SecurityEvaluation';
+import { ActiveRunNotice, Empty, ExportButton, JsonView, Modal, Notice, PageTitle, Panel, ResourceState, StatusBadge } from './components';
 
-const tabs = ['Overview', 'Performance', 'CPU Performance', 'Hardware Counters', 'Memory & Resources', 'Energy Efficiency', 'Artifact Sizes', 'Correctness', 'Security', 'Environment', 'Raw Data', 'Logs'] as const;
-type Tab = typeof tabs[number];
+const tabs = [...benchmarkResultTabs, 'Logs'] as const;
+const sectionLabels: Partial<Record<(typeof tabs)[number] | (typeof protocolTabs)[number], string>> = {
+  'CPU Performance': 'CPU',
+  'Hardware Counters': 'Counters',
+  'Memory & Resources': 'Memory',
+  'Energy Efficiency': 'Energy',
+  'Artifact Sizes': 'Artifacts',
+  'Handshake Performance': 'Handshake',
+  'Network Traffic': 'Traffic',
+  'Client & Server Resources': 'Resources',
+  'Protocol Configuration': 'Configuration',
+  'Statistical Analysis': 'Statistics',
+};
+const resultOrigins = new Map([
+  ['overview', { path: '', label: 'Overview' }],
+  ['benchmark', { path: 'benchmark', label: 'Benchmark' }],
+  ['security', { path: 'security', label: 'Security Evaluation' }],
+  ['security/legacy', { path: 'security/legacy', label: 'Security Evaluation' }],
+  ['protocols', { path: 'protocols', label: 'Protocols' }],
+  ['compare-run', { path: 'compare', label: 'Compare' }],
+  ['compare-saved', { path: 'compare', label: 'Compare' }],
+  ['history', { path: 'history', label: 'History' }],
+  ['registry', { path: 'registry?view=mine', label: 'Registry' }],
+]);
+
+export function resultNavigationPath(origin: string | null) {
+  return resultOrigins.get(origin ?? '')?.path.split(/[/?]/, 1)[0];
+}
+
 export function RunDetail() {
   const { experimentId = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const runAvailability = useRunAvailability();
   const experiment = useResource(`experiment-${experimentId}`, signal => api.experiment(experimentId, signal));
   // Prefer the persisted latest job; a URL job is used immediately after creation until persistence refreshes.
   const jobId = params.get('job') || experiment.data?.latestJobId;
@@ -27,19 +54,56 @@ export function RunDetail() {
   });
   const result = (job?.status === 'completed' ? job.result : undefined) ?? retained.data;
   const selectedTab = params.get('tab');
-  const protocol = !!experiment.data?.configuration.protocol;
-  const appTabs = protocol ? protocolTabs : tabs;
-  const tab = (appTabs as readonly string[]).includes(selectedTab ?? '') ? selectedTab as Tab | typeof protocolTabs[number] : 'Overview';
+  const protocol = !!(experiment.data?.configuration.protocol || result?.protocolResult);
+  const appTabs = protocol ? protocolTabs : result?.securityEvaluation ? [...securityResultSections, 'Logs'] as const
+    : [...benchmarkSections(result), 'Logs'] as const;
+  const tab = appTabs.find(value => value === selectedTab) ?? 'Overview';
+  const benchmarkSection = benchmarkResultTabs.find(value => value === tab);
+  const securitySection = securityResultSections.find(value => value === tab);
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [confirmCancel, setConfirmCancel] = useState(false);
   const retryExperiment = experiment.retry;
   useEffect(() => { if (finished) retryExperiment(); }, [finished, job?.id, retryExperiment]);
   const configurationPath = protocol ? 'protocols' : experiment.data?.experimentType === 'security'
     ? experiment.data.configuration.evaluation ? 'security' : 'security/legacy' : 'benchmark';
-  const active = job ? !terminal(job.status) : ['queued', 'running'].includes(experiment.data?.status ?? '');
+  const origin = params.get('from');
+  const knownOrigin = origin !== null && resultOrigins.has(origin);
+  const hasExperiment = !!experiment.data;
+  useEffect(() => {
+    if (knownOrigin || !hasExperiment) return;
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('from', configurationPath);
+      return next;
+    }, { replace: true });
+  }, [configurationPath, hasExperiment, knownOrigin, setParams]);
+  const breadcrumb = origin === 'overview' ? undefined
+    : resultOrigins.get(origin ?? '') ?? (experiment.data ? resultOrigins.get(configurationPath) : undefined);
+  const jobStatus = job?.status ?? experiment.data?.status;
+  const active = job ? !terminal(job.status) : ['queued', 'running'].includes(jobStatus ?? '');
+  const configuration = experiment.data?.configuration;
+  const configuredTargets = configuration?.protocol?.kind === 'tls'
+    ? configuration.protocol.groups : configuration?.implementationIds;
+  const multiTarget = (configuredTargets?.length ?? 0) > 1;
+  const startedAt = Date.parse(job?.startedAt ?? '');
+  const finishedAt = job?.finishedAt ? Date.parse(job.finishedAt) : active ? Date.now() : NaN;
+  const elapsedMs = finishedAt - startedAt;
+  const runtime = Number.isFinite(elapsedMs) && elapsedMs >= 0
+    ? elapsedMs < 1000 ? `${number(elapsedMs, 0)} ms` : `${number(elapsedMs / 1000, 1)} s`
+    : undefined;
   async function run() {
+    if (multiTarget || busy || active || runAvailability.blocked || live.loading || live.error) return;
     setBusy(true); setError('');
-    try { const next = await api.run(experimentId); setParams({ job: next.id, tab: 'Overview' }); experiment.retry(); }
-    catch (e) { setError(errorMessage(e)); experiment.retry(); } finally { setBusy(false); }
+    try {
+      const next = await api.run(experimentId);
+      setParams(previous => {
+        const updated = new URLSearchParams(previous);
+        updated.set('job', next.id);
+        updated.set('tab', 'Overview');
+        return updated;
+      });
+      experiment.retry();
+    }
+    catch (e) { setError(errorMessage(e)); experiment.retry(); runAvailability.refresh(); } finally { setBusy(false); }
   }
   async function cancel() {
     if (!jobId) return;
@@ -47,17 +111,120 @@ export function RunDetail() {
     try { await api.cancel(jobId); setConfirmCancel(false); live.refresh(); experiment.retry(); }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
-  return <><PageTitle eyebrow={`${experiment.data?.experimentType ?? 'Experiment'} / execution & evidence`} title={experiment.data?.name ?? 'Experiment detail'} description={experiment.data?.description} actions={<><Link className="crypto-button" to="/cryptography/history">History</Link>{experiment.data && <><Link className="crypto-button" to={`/cryptography/${configurationPath}?duplicate=${encodeURIComponent(experimentId)}`}><Copy size={14}/>Duplicate</Link><button className="crypto-button crypto-primary" disabled={busy || active || live.loading || !!live.error} onClick={() => void run()}><Play size={14}/>{busy ? 'Working…' : experiment.data.status === 'draft' ? 'Start experiment' : 'Rerun configuration'}</button></>}</>}/><ResourceState {...experiment} hasData={!!experiment.data}/>{error && <Notice error>{error}</Notice>}
-    {experiment.data && <Panel title="Execution status" subtitle="Live job state is separate from the latest successful immutable result."><div className="crypto-run-status"><StatusBadge value={job?.status ?? experiment.data.status}/><span className="crypto-mono">{jobId ?? 'No job started'}</span>{active && jobId && <button className="crypto-button crypto-danger" disabled={busy} onClick={() => setConfirmCancel(true)}><Square size={13}/>Cancel run</button>}<button className="crypto-button" disabled={live.loading} onClick={() => { live.refresh(); retained.retry(); experiment.retry(); }}>Refresh</button></div>{job && <><div className="crypto-progress-label"><span>{job.progress.completed} / {job.progress.total} cases</span><span>{job.progress.operation ?? 'No current operation'}</span></div>{protocol && job.progress.connectionsCompleted !== undefined && <p>{job.progress.connectionsCompleted} completed · {job.progress.connectionsFailed} failed{job.progress.lastVerifiedTarget ? ` · Last verified ${job.progress.lastVerifiedTarget}` : ''}</p>}<progress aria-label="Completed cases" value={job.progress.completed} max={Math.max(1, job.progress.total)}/><p className="crypto-muted">Started {date(job.startedAt)} · finished {date(job.finishedAt)}</p>{job.error && <Notice error>{job.error}</Notice>}</>}<ResourceState loading={live.loading} error={live.error} retry={live.refresh} hasData={!!job}/>{live.retrySeconds && <p className="crypto-muted" role="status">Polling will retry with backoff in approximately {live.retrySeconds} seconds. Last known job state is retained.</p>}{active && !live.error && <p className="crypto-muted">Refreshing every 2 seconds while visible. Polling stops when the job completes, fails, or is cancelled.</p>}</Panel>}
-    <ResourceState {...retained} hasData={!!result}/>{result && <div className="crypto-result-heading"><div><h2>Retained result</h2><p>Finished {date(result.finishedAt)} · engine {result.engineVersion} · schema {result.schemaVersion} · {result.methodologyVersion ?? 'historical methodology'}</p></div><ExportButton experimentId={experimentId} security={!!result.securityEvaluation} protocol={!!result.protocolResult}/></div>}{result && job?.status !== 'completed' && <Notice>Showing the latest successful result. It does not represent measurements from the {job?.status ?? 'current'} job.</Notice>}
-    <nav className="crypto-tabs" aria-label="Result sections">{appTabs.filter(value => result?.securityEvaluation ? ['Overview', 'Security', 'Environment', 'Raw Data', 'Logs'].includes(value) : result?.profiling || !['CPU Performance', 'Hardware Counters', 'Energy Efficiency'].includes(value)).map(value => <button key={value} aria-current={tab === value ? 'page' : undefined} className={tab === value ? 'is-active' : ''} onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.set('tab', value); return next; }, { replace: true })}>{value}</button>)}</nav>
-    <div className="crypto-tab-content">{tab === 'Logs' ? <Panel title="Execution logs" subtitle="Logs returned by the selected job; no browser-generated execution messages.">{job?.logs.length ? <pre className="crypto-code" tabIndex={0}>{job.logs.join('\n')}</pre> : <Empty title="No logs recorded yet">Refresh the job to retrieve any new engine logs.</Empty>}</Panel> : !result ? <Empty title={retained.loading ? 'Loading retained results…' : 'No successful result retained'}>{active ? 'This run is in progress. Watch its status and logs; completed measurements will appear here.' : 'Start or rerun the experiment to collect real measurements. Failed or cancelled runs may not produce a complete result.'}</Empty> : result.protocolResult ? <ProtocolResults result={result} section={tab as typeof protocolTabs[number]}/> : <>
-      {result.securityEvaluation && (tab === 'Overview' || tab === 'Security') && <SecurityResults result={result}/>}
-      {!result.securityEvaluation && tab === 'Overview' && <><div className="crypto-metrics"><div className="crypto-metric"><span>Implementations</span><strong>{result.implementations.length}</strong></div><div className="crypto-metric"><span>Measured cases</span><strong>{result.operationResults.length}</strong></div><div className="crypto-metric"><span>Successful operations</span><strong>{result.operationResults.reduce((n, row) => n + row.successCount, 0).toLocaleString()}</strong></div><div className="crypto-metric"><span>Failed operations</span><strong>{result.operationResults.reduce((n, row) => n + row.failureCount, 0).toLocaleString()}</strong></div></div><LatencyChart rows={result.operationResults}/><Panel title="Saved measurement configuration"><JsonView value={result.configuration}/></Panel></>}
-      {tab === 'Performance' && <Performance result={result}/>}{tab === 'CPU Performance' && <ProfileResults result={result} title="CPU Performance" group="performance"/>}{tab === 'Hardware Counters' && <ProfileResults result={result} title="Hardware Counters" group="cpu-architecture"/>}{tab === 'Memory & Resources' && <><Resources result={result}/>{result.profiling && <ProfileResults result={result} title="Detailed memory profiling" group="memory"/>}</>}{tab === 'Energy Efficiency' && <ProfileResults result={result} title="Energy Efficiency" group="energy"/>}{tab === 'Artifact Sizes' && <ArtifactSizes result={result}/>}
-      {tab === 'Correctness' && <Findings findings={result.correctnessResults}/>} {!result.securityEvaluation && tab === 'Security' && <><Findings security findings={result.securityFindings}/><Panel title="Official vector validation" subtitle="Pinned NIST ACVP samples report the verified operations and limitations. Sample checks do not grant certification."><Findings findings={result.correctnessResults.filter(finding => finding.test.startsWith('NIST ACVP'))}/></Panel></>}
-      {tab === 'Environment' && <><Notice>Comparisons require matching hardware, runtime, implementation versions, operations, input sizes, and measurement scope. Environment metadata is engine-reported.</Notice><Panel title="Execution environment"><dl className="crypto-metadata">{Object.entries(result.environment).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === 'object' ? <JsonView value={value}/> : String(value ?? 'Not measured')}</dd></div>)}</dl>{!Object.keys(result.environment).length && <Empty title="No environment metadata provided"/>}</Panel><Panel title="Implementation provenance"><JsonView value={result.implementations}/></Panel></>}
-      {tab === 'Raw Data' && <>{result.profiling?.configuration.mode && result.profiling.configuration.mode !== 'standard' && <Notice>Per-operation times in this run are diagnostic and include instrumentation effects.</Notice>}{!result.securityEvaluation && <StatisticsTable rows={result.operationResults}/>}<Panel title="Raw result JSON" subtitle="Includes recorded samples, configuration, environment, and findings. Use exports for machine-readable analysis."><JsonView value={result}/></Panel></>}
-    </>}</div>{experiment.data && !result && <Panel title="Saved configuration"><JsonView value={experiment.data.configuration}/><button className="crypto-button" onClick={() => navigate(`/cryptography/${configurationPath}?duplicate=${encodeURIComponent(experimentId)}`)}>Edit a duplicate configuration</button></Panel>}
-    {confirmCancel && <Modal title="Cancel active run" busy={busy} onClose={() => setConfirmCancel(false)}><p>Request cancellation of this job? Partial work may not produce a result. Any previous successful result stays retained.</p>{error && <Notice error>{error}</Notice>}<div className="crypto-actions"><button className="crypto-button" disabled={busy} onClick={() => setConfirmCancel(false)}>Keep running</button><button className="crypto-button crypto-danger" disabled={busy} onClick={() => void cancel()}>{busy ? 'Cancelling…' : 'Cancel run'}</button></div></Modal>}</>;
+  const duplicatePath = `/cryptography/${configurationPath}?duplicate=${encodeURIComponent(experimentId)}`;
+  function changeSection(section: string) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.set('tab', section);
+      return next;
+    }, { replace: true });
+  }
+
+  return <div className="crypto-lab-workflow crypto-result-page crypto-stack">
+    <PageTitle title={experiment.data?.name ?? 'Experiment detail'} description={experiment.data?.description} breadcrumb={
+      <nav className="crypto-result-breadcrumb" aria-label="Breadcrumb">
+        <ol>
+          <li><Link to="/cryptography">Cryptography Lab</Link></li>
+          {breadcrumb && <li><ChevronRight size={14} aria-hidden="true"/><Link to={`/cryptography/${breadcrumb.path}`}>{breadcrumb.label}</Link></li>}
+          <li><ChevronRight size={14} aria-hidden="true"/><span aria-current="page">Results</span></li>
+        </ol>
+      </nav>
+    } actions={<>
+      {origin !== 'history' && <Link className="crypto-button" to="/cryptography/history">History</Link>}
+      {experiment.data && <>
+        {result && <Link className="crypto-button" to={`/cryptography/compare?ids=${encodeURIComponent(experimentId)}`}>Compare results</Link>}
+        <Link className="crypto-button" to={duplicatePath}><Copy size={14} aria-hidden="true"/>{multiTarget ? 'Choose one target' : 'Duplicate'}</Link>
+        {!multiTarget && <button className="crypto-button crypto-primary" disabled={busy || active || runAvailability.blocked || live.loading || !!live.error} onClick={() => void run()}>
+          <Play size={14} aria-hidden="true"/>{busy ? 'Working…' : experiment.data.status === 'draft' ? 'Start experiment' : 'Rerun configuration'}
+        </button>}
+      </>}
+    </>}/>
+    <ResourceState {...experiment} loading={experiment.loading && !experiment.data} hasData={!!experiment.data}/>
+    {error && <Notice error>{error}</Notice>}
+    {runAvailability.activeRun && (!active || runAvailability.activeRun.id !== jobId) && <ActiveRunNotice run={runAvailability.activeRun}/>}
+
+    {experiment.data && <section className="crypto-panel crypto-result-status" aria-labelledby="crypto-execution-title">
+      <div className="crypto-run-status">
+        <div className="crypto-run-status-heading">
+          <h2 id="crypto-execution-title">Execution status</h2>
+          <span role="status"><StatusBadge value={job?.status ?? experiment.data.status}/></span>
+        </div>
+        <div className="crypto-actions">
+          {active && jobId && <button className="crypto-button crypto-danger" disabled={busy} onClick={() => setConfirmCancel(true)}>
+            <Square size={13} aria-hidden="true"/>Cancel run
+          </button>}
+          <button className="crypto-button" disabled={live.loading} onClick={() => { live.refresh(); retained.retry(); experiment.retry(); }}>
+            <RefreshCw size={14} aria-hidden="true"/>Refresh
+          </button>
+        </div>
+      </div>
+      {job && <>
+        <div className="crypto-run-details">
+          <span className="crypto-numeric">{job.progress.completed} / {job.progress.total} cases</span>
+          {job.progress.operation && <span>{job.progress.operation}</span>}
+          {runtime && <span className="crypto-numeric">{active ? 'Elapsed' : 'Runtime'} {runtime}</span>}
+        </div>
+        {active && <progress aria-label="Completed cases" value={job.progress.completed} max={Math.max(1, job.progress.total)}/>}
+        {protocol && job.progress.connectionsCompleted !== undefined && <p className="crypto-muted">
+          {job.progress.connectionsCompleted} completed · {job.progress.connectionsFailed} failed{job.progress.lastVerifiedTarget ? ` · Last verified ${job.progress.lastVerifiedTarget}` : ''}
+        </p>}
+        {job.error && <Notice error>{job.error}</Notice>}
+      </>}
+      <ResourceState loading={live.loading && !job} error={live.error} retry={live.refresh} hasData={!!job}/>
+      {live.retrySeconds && <p className="crypto-muted" role="status">Retrying in approximately {live.retrySeconds} seconds. Showing the last known job state.</p>}
+      {active && !live.error && <p className="crypto-muted">Updates every 2 seconds while this page is visible.</p>}
+    </section>}
+
+    <section className="crypto-result-report crypto-stack" aria-label="Experiment report">
+      {retained.error && <ResourceState loading={false} error={retained.error} retry={retained.retry} hasData={!!result}/>}
+      {result && jobStatus && jobStatus !== 'completed' && <Notice>Showing the latest successful result from an earlier run.</Notice>}
+      <div className="crypto-result-toolbar">
+        {result && <div className="crypto-result-heading">
+          <div>
+            <h2>Retained result</h2>
+            <p>Engine {result.engineVersion} · schema {result.schemaVersion} · {result.methodologyVersion ?? 'historical methodology'}</p>
+          </div>
+          <ExportButton experimentId={experimentId} security={!!result.securityEvaluation} protocol={!!result.protocolResult}/>
+        </div>}
+        <nav className="crypto-tabs crypto-result-sections" aria-label="Result sections">
+          {appTabs.map(value => <button type="button" key={value} aria-current={tab === value ? 'page' : undefined} aria-label={value}
+            title={sectionLabels[value] ? value : undefined} onClick={() => changeSection(value)}>
+            {sectionLabels[value] ?? value}
+          </button>)}
+        </nav>
+        <label className="crypto-result-section-picker">
+          Section
+          <span className="crypto-select-control">
+            <select value={tab} onChange={event => changeSection(event.target.value)}>
+              {appTabs.map(value => <option key={value}>{value}</option>)}
+            </select>
+          </span>
+        </label>
+      </div>
+      <div className="crypto-tab-content">
+        {tab === 'Logs' ? <Panel title="Execution logs" subtitle="Read the job messages for queueing, progress, completion, and any errors.">
+          {job?.logs.length ? <pre className="crypto-code" tabIndex={0}>{job.logs.join('\n')}</pre>
+            : <Empty title="No logs recorded yet">Refresh the job to retrieve any new engine logs.</Empty>}
+        </Panel> : !result ? <Empty title={retained.loading ? 'Loading retained results…' : 'No successful result retained'}>
+          {active ? 'This run is in progress. Watch its status and logs. Completed measurements will appear here.'
+            : 'Start or rerun the experiment to collect measurements.'}
+        </Empty> : result.protocolResult ? <ProtocolResults result={result} section={tab as typeof protocolTabs[number]}/>
+          : result.securityEvaluation ? securitySection && <SecurityResults key={experimentId} result={result} section={securitySection}/>
+          : benchmarkSection && <BenchmarkResults key={experimentId} result={result} section={benchmarkSection}/>}
+      </div>
+    </section>
+
+    {experiment.data && !result && <Panel title="Saved configuration" className="crypto-result-config">
+      <JsonView value={experiment.data.configuration}/>
+      <button className="crypto-button" onClick={() => navigate(duplicatePath)}>Edit a duplicate configuration</button>
+    </Panel>}
+    {confirmCancel && <Modal title="Cancel active run" busy={busy} onClose={() => setConfirmCancel(false)}>
+      <p>Request cancellation of this job? Partial work may not produce a result. Any previous successful result stays retained.</p>
+      {error && <Notice error>{error}</Notice>}
+      <div className="crypto-actions">
+        <button className="crypto-button" disabled={busy} onClick={() => setConfirmCancel(false)}>Keep running</button>
+        <button className="crypto-button crypto-danger" disabled={busy} onClick={() => void cancel()}>{busy ? 'Cancelling…' : 'Cancel run'}</button>
+      </div>
+    </Modal>}
+  </div>;
 }

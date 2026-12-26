@@ -22,6 +22,17 @@ export function useResource<T>(key: string, loader: (signal: AbortSignal) => Pro
   }, [key, revision]);
   return { loading: state.key === key ? state.loading : true, data: state.key === key ? state.data : undefined, error: state.key === key ? state.error : undefined, retry };
 }
+export function useRunAvailability() {
+  const { data, loading, error, retry } = useResource('active-cryptography-run', api.activeRun);
+  useEffect(() => {
+    if (loading) return;
+    const timer = setTimeout(retry, document.hidden || error ? 15000 : 3000);
+    function refreshWhenVisible() { if (!document.hidden) retry(); }
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', refreshWhenVisible); };
+  }, [loading, error, retry]);
+  return { activeRun: data?.job, blocked: Boolean(data?.job) || (!data && loading), refresh: retry };
+}
 export function useJob(jobId?: string) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ id?: string; job?: Job; error?: string; loading: boolean; retrySeconds?: number }>({ loading: false });

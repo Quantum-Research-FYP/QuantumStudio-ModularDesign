@@ -1,39 +1,80 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from './api';
+import { ComparisonReport } from './ComparisonReport';
+import { Empty, Notice, PageTitle, Panel, ResourceState } from './components';
 import { useResource } from './hooks';
-import type { Comparison } from './types';
-import { comparisonWarnings, duration, errorMessage, filterExperiments, number } from './utils';
-import { Empty, ExportButton, Notice, PageTitle, Panel, ResourceState } from './components';
-import { MetricChart } from './charts';
-import { ProtocolResults } from './ProtocolLab';
-import { SecurityResults } from './SecurityEvaluation';
-import { BaselineResults } from './ScientificResults';
+import { date } from './utils';
+
+const maxExperiments = 8;
+const pageSize = 50;
 
 export function Compare() {
   const [params, setParams] = useSearchParams();
-  const resource = useResource('compare-experiments', api.experiments);
-  const [selection, setSelection] = useState<string[]>(() => [...new Set((params.get('ids') ?? '').split(',').filter(Boolean))]);
-  const [baseline, setBaseline] = useState(''); const [query, setQuery] = useState('');
-  const [comparison, setComparison] = useState<Comparison>(); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const [comparedSelection, setComparedSelection] = useState('');
-  const [operation, setOperation] = useState('all'); const [message, setMessage] = useState('all');
-  const effectiveBaseline = selection.includes(baseline) ? baseline : selection[0];
-  const selectionKey = JSON.stringify([selection, effectiveBaseline]);
-  async function compare() {
-    setBusy(true); setError('');
-    try { const value = await api.compare(selection, effectiveBaseline); setComparison(value); setComparedSelection(selectionKey); setOperation('all'); setMessage('all'); setParams({ ids: selection.join(',') }, { replace: true }); }
-    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  // An older comparison link used a single experiment ID and an optional job ID.
+  const requestedIds = params.get('ids') ?? params.get('id') ?? '';
+  const requested = [...new Set(requestedIds.split(',').filter(Boolean))].slice(0, maxExperiments);
+  const requestedKey = requested.join(',');
+  const [staged, setStaged] = useState<{ source: string; ids: string[] }>();
+  const selection = staged?.source === requestedKey ? staged.ids : requested;
+  const setSelection = (ids: string[]) => setStaged({ source: requestedKey, ids });
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const resource = useResource(`compare-experiments:${page}:${search}`, signal => api.savedExperiments(page, search, signal));
+  const report = useResource(`saved-compare:${requestedKey}`, async signal => requested.length ? api.compare(requested, signal) : undefined);
+  const items = resource.data?.items ?? [];
+  const comparison = report.data;
+  const busy = requested.length > 0 && report.loading;
+
+  function compare() {
+    if (!selection.length) return;
+    if (selection.join(',') === requestedKey) report.retry();
+    else setParams({ ids: selection.join(',') }, { replace: true });
+    setStaged(undefined);
   }
-  const items = filterExperiments(resource.data?.items ?? [], query);
-  const warnings = comparison ? [...new Set([...comparison.warnings, ...comparisonWarnings(comparison.items.filter(item => !item.result.securityEvaluation && !item.result.protocolResult).map(item => item.result))])] : [];
-  const measurements = comparison?.items.flatMap(({ experiment, result }) => result.operationResults.map(row => ({ ...row, experimentId: experiment.id, experimentName: experiment.name }))) ?? [];
-  const rows = measurements.filter(row => (operation === 'all' || row.operation === operation) && (message === 'all' || String(row.messageBytes) === message));
-  return <><PageTitle eyebrow="Evidence across experiments" title="Compare results" description="Compare matching operations and input sizes. Differences in parameters, environments, and sampling remain visible."/><ResourceState {...resource} hasData={!!resource.data}/><Panel title="Select at least two experiments" subtitle="The server loads each experiment’s latest successful retained result. Failed reruns can still have retained results."><div className="crypto-toolbar"><label className="crypto-field">Search experiments<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, ID, or implementation"/></label><label className="crypto-field">Baseline experiment<select value={effectiveBaseline ?? ''} onChange={e => setBaseline(e.target.value)} disabled={!selection.length || busy}>{!selection.length && <option value="">Select experiments first</option>}{selection.map(id => <option key={id} value={id}>{resource.data?.items.find(item => item.id === id)?.name ?? id}</option>)}</select></label></div><fieldset disabled={busy} className="crypto-comparison-picks"><legend>Saved experiments</legend>{items.map(item => <label key={item.id} className="crypto-check"><input type="checkbox" checked={selection.includes(item.id)} onChange={e => setSelection(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))}/><span>{item.name}<small>{item.status} · {item.configuration.implementationIds.join(', ')}</small></span></label>)}{!resource.loading && !items.length && <Empty title="No matching experiments"/>}</fieldset><div className="crypto-actions"><span className="crypto-muted">{selection.length} selected</span><button className="crypto-button" disabled={busy || !selection.length} onClick={() => setSelection([])}>Clear</button><button className="crypto-button crypto-primary" disabled={busy || selection.length < 2} onClick={() => void compare()}>{busy ? 'Loading retained results…' : 'Compare retained results'}</button></div></Panel>{error && <Notice error>{error} {comparison && 'The previous comparison remains below.'}</Notice>}
-    {comparison && <>{comparedSelection !== selectionKey && <Notice>The selection has changed. Run Compare again to update the retained comparison below.</Notice>}<Panel title={comparison.comparable ? 'Server comparability checks passed' : 'Comparability requires review'} subtitle="A comparable workload does not imply equivalent cryptographic security.">{warnings.length > 0 && <ul className="crypto-warning-list">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}</Panel><div className="crypto-toolbar"><label>Operation<select value={operation} onChange={e => setOperation(e.target.value)}><option value="all">All operations (inspect separately)</option>{[...new Set(measurements.map(row => row.operation))].map(value => <option key={value}>{value}</option>)}</select></label><label>Input size<select value={message} onChange={e => setMessage(e.target.value)}><option value="all">All input sizes</option>{[...new Set(measurements.map(row => String(row.messageBytes)))].map(value => <option key={value} value={value}>{value === 'null' ? 'No input dimension' : `${value} B`}</option>)}</select></label></div>{comparison.comparable && comparison.items.every(({result}) => !result.profiling || result.profiling.configuration.mode === 'standard') ? <MetricChart title="Latency across retained experiments" subtitle="Unpooled per-case percentiles. Filter to matching operations and sizes before drawing conclusions." rows={rows.map(row => ({ label: `${row.experimentName} · ${row.implementationId} · ${row.operation} · ${row.messageBytes ?? 'N/A'} B · rep ${row.repetition}`, median: row.statistics.count ? row.statistics.median : null, p95: row.statistics.count ? row.statistics.p95 : null, p99: row.statistics.count ? row.statistics.p99 : null }))}/> : <Notice>The combined latency chart requires comparable standard runs. The table retains original measurements, including diagnostic timing for profiled runs.</Notice>}<Panel title="Comparison measurements" subtitle="No universal winner or aggregate security score is inferred."><div className="crypto-table-wrap"><table><caption>Exact per-case comparison measurements</caption><thead><tr><th>Experiment</th><th>Implementation / operation</th><th>Message bytes</th><th>Rep.</th><th>Median</th><th>P95 / P99</th><th>Ops / second</th><th>Failures</th></tr></thead><tbody>{rows.map((row, i) => <tr key={i}><th scope="row"><Link to={`/cryptography/experiments/${encodeURIComponent(row.experimentId)}`}>{row.experimentName}</Link></th><td>{row.implementationId}<small>{row.operation}</small></td><td>{row.messageBytes ?? 'Not applicable'}</td><td>{row.repetition}</td><td>{duration(row.statistics.count ? row.statistics.median : null)}</td><td>{row.statistics.count ? `${duration(row.statistics.p95)} / ${duration(row.statistics.p99)}` : 'Not measured'}</td><td>{row.successCount ? number(row.operationsPerSecond) : 'Not measured'}</td><td>{row.failureCount}</td></tr>)}</tbody></table></div></Panel>{comparison.items.map(({ experiment, result }) => result.protocolResult
-      ? <Panel key={experiment.id} title={experiment.name}><ProtocolResults result={result}/></Panel>
-      : result.securityEvaluation
-      ? <Panel key={experiment.id} title={`${experiment.name} · security evidence`}><SecurityResults result={result}/></Panel>
-      : <BaselineResults key={experiment.id} title={`${experiment.name} · within-run baseline`} result={result} operation={operation} size={message}/>)}<Panel title="Source results & exports" subtitle="Each export is generated by the server from that experiment’s retained result.">{comparison.items.map(({ experiment, result }) => <div className="crypto-report-row" key={experiment.id}><div><Link to={`/cryptography/experiments/${encodeURIComponent(experiment.id)}`}>{experiment.name}</Link><small>Engine {result.engineVersion} · {result.implementations.map(item => `${item.name} ${item.libraryVersion}`).join(', ')}</small></div><ExportButton experimentId={experiment.id} security={!!result.securityEvaluation} protocol={!!result.protocolResult}/></div>)}</Panel></>}
-    {!comparison && <Empty title="Select experiments to inspect the evidence">Comparisons use real retained results and explicit server comparability checks.</Empty>}</>;
+
+  return <div className="crypto-lab-workflow crypto-stack crypto-compare-page">
+    <PageTitle title="Compare results" description="Compare saved measurements against a baseline and download the result sheet."/>
+    <ResourceState {...resource} hasData={!!resource.data}/>
+    <Panel title="Saved results" subtitle="Open a result with multiple targets or select several experiments to compare.">
+      <form className="crypto-toolbar crypto-compare-filters" onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setPage(1); }}>
+        <label>Search experiments<input type="search" maxLength={200} value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, ID, or implementation"/></label>
+        <button className="crypto-button" type="submit">Search</button>
+        {search && <button className="crypto-button" type="button" onClick={() => { setQuery(''); setSearch(''); setPage(1); }}>Reset search</button>}
+        <button className="crypto-button" type="button" disabled={resource.loading} onClick={resource.retry}>Refresh list</button>
+      </form>
+      <fieldset disabled={busy} className="crypto-comparison-picks"><legend>Saved experiments · {selection.length} selected</legend>
+        {items.map(item => {
+          const targets = item.configuration.protocol?.kind === 'tls' ? item.configuration.protocol.groups : item.configuration.implementationIds;
+          return <div key={item.id} className="crypto-saved-compare-item">
+            <label className="crypto-check">
+              <input type="checkbox" checked={selection.includes(item.id)} disabled={!selection.includes(item.id) && selection.length >= maxExperiments}
+                onChange={event => setSelection(event.target.checked ? [...selection, item.id] : selection.filter(id => id !== item.id))}/>
+              <span>{item.name}<small>{item.experimentType} · {targets.length} {targets.length === 1 ? 'target' : 'targets'} · {date(item.updatedAt)}</small>
+                <small>{targets.join(', ')}</small></span>
+            </label>
+            {targets.length >= 2 && <Link to={{ search: `?ids=${encodeURIComponent(item.id)}` }} onClick={() => setStaged(undefined)} aria-label={`Open result for ${item.name}`}>Open result</Link>}
+          </div>;
+        })}
+        {resource.data && !items.length && <Empty title={search ? 'No saved results match this search' : page === 1 ? 'No saved results yet' : 'No saved results on this page'}>
+          {search ? 'Try another experiment name or implementation ID.' : <Link to="/cryptography/history">Check run status in History</Link>}
+        </Empty>}
+      </fieldset>
+      <div className="crypto-actions">
+        <button className="crypto-button crypto-primary" disabled={busy || !selection.length} onClick={() => void compare()}>{busy ? 'Loading saved results…' : 'Load results'}</button>
+        <button className="crypto-button" disabled={busy || !selection.length} onClick={() => setSelection([])}>Clear selection</button>
+        {(page > 1 || (resource.data?.total ?? 0) > pageSize) && <>
+          <button className="crypto-button" disabled={page === 1 || resource.loading} onClick={() => setPage(page - 1)}>Previous page</button>
+          <span>Page {page}</span>
+          <button className="crypto-button" disabled={resource.loading || page * pageSize >= (resource.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next page</button>
+        </>}
+      </div>
+    </Panel>
+    {!!requested.length && <ResourceState {...report} hasData={!!comparison}/>}
+    {comparison && <>
+      {requestedKey !== selection.join(',') && <Notice>Load the new selection to update the report below.</Notice>}
+      <ComparisonReport key={requestedKey} items={comparison.items} workloadMatched={comparison.workloadMatched ?? comparison.comparable} warnings={comparison.warnings}/>
+    </>}
+  </div>;
 }

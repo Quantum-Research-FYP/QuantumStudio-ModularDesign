@@ -431,8 +431,14 @@ try {
   assert.equal((await call(versionPath + '/artifact', 'GET', undefined, otherCookie)).status, 404);
   assert.equal((await call(versionPath + '/artifact', 'GET', undefined, reviewerCookie)).status, 404);
   assert.equal((await call('/cryptography/research', 'POST', { manifest: sdk.manifest, artifact: sdk.artifact })).status, 409);
-  assert.equal((await act('submit')).status, 200);
-  assert.equal((await act('check')).status, 200);
+  const studio = await json<{ id: string; revision: number; validation: { valid: boolean; diagnostics: unknown[] } }>('/cryptography/research/projects', 'POST', {
+    manifestText: JSON.stringify(sdk.manifest, null, 2), files: sdk.artifact.files,
+  });
+  assert.equal(studio.validation.valid, true, JSON.stringify(studio.validation.diagnostics));
+  assert.equal((await call(`/cryptography/research/projects/${studio.id}`, 'GET', undefined, reviewerCookie)).status, 404);
+  const submitted = await json<{ id: string; state: string }>(`/cryptography/research/projects/${studio.id}/submit`, 'POST', { revision: studio.revision });
+  assert.equal(submitted.id, version.id);
+  assert.equal(submitted.state, 'pending-review');
   assert.equal((await call(versionPath + '/artifact', 'GET', undefined, reviewerCookie)).status, 200);
   const nextDraft = await json<{ id: string }>('/cryptography/research', 'POST', {
     manifest: { ...sdk.manifest, version: '1.0.1' }, artifact: sdk.artifact,

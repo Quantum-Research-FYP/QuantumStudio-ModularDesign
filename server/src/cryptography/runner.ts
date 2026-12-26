@@ -19,7 +19,7 @@ export function createCryptoJobRunner(db: Db, options: { service?: CryptoService
     try {
       if (!job.active) {
         const cancelled = await cancelRemote(job);
-        await repo.release(job, { cancelPending: !cancelled }, 5000);
+        await repo.release(job, cancelled ? { cancelPending: false, holdsRunSlot: false } : {}, 5000);
         return;
       }
       const exp = await repo.experiments.findOne({ _id: job.experimentId, ownerId: job.ownerId, deletedAt: null });

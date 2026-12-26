@@ -21,9 +21,9 @@ export function Documentation() {
         </Panel>
         <Panel title="2 · Configure a benchmark">
           <p>
-            In <Link to="/cryptography/benchmark">Benchmark Lab</Link>, select one category and
-            implementations with shared operations. Choose iterations, warmup, repetitions,
-            synthetic message sizes where applicable, a baseline, and a timeout within the engine
+            In <Link to="/cryptography/benchmark">Benchmark Lab</Link>, select one implementation
+            and the operations to measure. Choose iterations, warmup, repetitions,
+            synthetic message sizes where applicable, and a timeout within the engine
             limits. Warmup samples are excluded from measurement. KEM has no message-size dimension;
             signature inputs apply to sign and verify.
           </p>
@@ -43,8 +43,8 @@ export function Documentation() {
         </Panel>
         <Panel title="Network and protocol benchmarks">
           <p>
-            Use the <Link to="/cryptography/protocols">Network &amp; Protocol Lab</Link> to compare
-            real loopback TLS handshakes or standalone shared-secret establishment. The worker
+            Use the <Link to="/cryptography/protocols">Network &amp; Protocol Lab</Link> to measure
+            loopback handshakes for one TLS group or one standalone key establishment implementation. The worker
             verifies observed TLS parameters and records bytes at the socket boundary. Hybrid TLS
             uses the selected classical certificate authentication.
           </p>
@@ -82,7 +82,7 @@ export function Documentation() {
         </Panel>
         <Panel title="5 · Review correctness and security">
           <p>
-            <Link to="/cryptography/security">Security Evaluation</Link> runs correctness and
+            <Link to="/cryptography/security">Security Evaluation</Link> runs checks on one implementation at a time, including correctness and
             conformance, bounded robustness, cleanup lifecycle checks, and a public-input timing
             screen with fresh repetitions and positive and negative controls. Native memory safety,
             zeroization and physical traces require compatible reviewed instrumentation. Read each

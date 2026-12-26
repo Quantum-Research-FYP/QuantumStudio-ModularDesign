@@ -5,7 +5,7 @@ from typing import Callable
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa, x25519
-from .interfaces import Adapter, Encapsulation, KEMAdapter, KeyAgreementAdapter, KeyPair, SignatureAdapter
+from .interfaces import Adapter, Encapsulation, KEMAdapter, KeyAgreementAdapter, KeyPair, KnownAnswer, SignatureAdapter
 from .sdk import DESCRIPTORS, managed_factory
 
 FIPS = {
@@ -79,6 +79,75 @@ class PQSignature(SignatureAdapter[bytes, bytes]):
 
     def key_sizes(self, pair: KeyPair[bytes, bytes]) -> dict[str, int]:
         return {"publicKey": len(pair.public), "privateKey": len(pair.secret)}
+
+
+# NIST ACVP FIPS 205 key generation, source SHA-256:
+# 05d9585dee6b1dba1095f6527ee708aa003b64c56d7e5f23077dfcca19b9da73
+SLH_VECTORS = {
+    "128s": (1, 1, "AC379F047FAAB2004F3AE32350AC9A3D", "829FFF0AA59E956A87F3971C4D58E710",
+             "0566D240CC519834322EAFBCC73C79F5", "A4B84F02E8BF0CBD54017B2D3C494B57"),
+    "128f": (3, 21, "AED6F6F5C5408BBFFA1136BC9049A701", "4D4CE0711E176A0C8A023508A692C207",
+             "74D98D5000AF53B98F36389A1292BED3", "F4A650C56C426FCFDB88E3355459440C"),
+}
+SLH_VECTOR_SOURCE = (
+    "https://github.com/usnistgov/ACVP-Server/blob/85f8742965b2691862079172982683757d8d91db/"
+    "gen-val/json-files/SLH-DSA-keyGen-FIPS205/internalProjection.json"
+)
+
+
+class SLHSignature(SignatureAdapter):
+    def __init__(self, parameter: str):
+        # Lazy import keeps discovery functional when this optional provider is absent.
+        from Crypto.PublicKey import SLHDSA
+        from Crypto.Signature import slhdsa
+        self.keys = SLHDSA
+        self.signatures = slhdsa
+        self.parameter = parameter
+        self.name = f"SLH-DSA-SHA2-{parameter}"
+        self.param_set = SLHDSA.ParamSet(self.name)
+
+    def metadata(self) -> dict:
+        info = metadata(f"pycryptodome-{self.name.lower()}", self.name, "signature",
+            ["keygen", "sign", "verify"], "pycryptodome", "Stateless hash-based", f"SHA2-{self.parameter}",
+            "NIST category 1 (published algorithm claim)", "https://csrc.nist.gov/pubs/fips/205/final")
+        info.update(standardization="FIPS 205", language="Python / C",
+                    optimization="Packaged wheel with native hash acceleration; single-threaded",
+                    artifactSizes={"publicKey": 32, "privateKey": 64,
+                                   "signature": 7856 if self.parameter == "128s" else 17088})
+        return info
+
+    def keygen(self):
+        secret = self.keys.generate(param_set=self.param_set)
+        return KeyPair(secret.public_key(), secret)
+
+    def sign(self, secret_key, message: bytes) -> bytes:
+        return self.signatures.new(secret_key).sign(message)
+
+    def verify(self, public_key, message: bytes, signature: bytes) -> bool:
+        try:
+            self.signatures.new(public_key).verify(message, signature)
+        except ValueError:
+            return False
+        return True
+
+    def key_sizes(self, pair) -> dict[str, int]:
+        return {"publicKey": len(pair.public.pk), "privateKey": len(pair.secret.sk)}
+
+    def known_answers(self) -> list[KnownAnswer]:
+        group, case, sk_seed, sk_prf, pk_seed, root = SLH_VECTORS[self.parameter]
+        seeds = iter(bytes.fromhex(value) for value in (sk_seed, sk_prf, pk_seed))
+
+        def sample_random(length: int) -> bytes:
+            seed = next(seeds)
+            if len(seed) != length:
+                raise ValueError("Provider requested a different ACVP seed length")
+            return seed
+
+        secret = self.keys.generate(param_set=self.param_set, randfunc=sample_random)
+        matched = (secret.sk == bytes.fromhex(sk_seed + sk_prf + pk_seed + root)
+                   and secret.pk == bytes.fromhex(pk_seed + root))
+        return [KnownAnswer("NIST ACVP SLH-DSA key generation", SLH_VECTOR_SOURCE, matched,
+                            f"FIPS 205 group {group}, case {case}; compare raw public and private keys outside timed measurements.")]
 
 
 SignaturePublic = ed25519.Ed25519PublicKey | ec.EllipticCurvePublicKey | rsa.RSAPublicKey
@@ -186,6 +255,7 @@ class ReviewedEd25519Example(ClassicalSignature):
 FACTORIES: dict[str, Callable[[], Adapter]] = {
     **{f"pqcrypto-ml-kem-{p}": (lambda p=p: PQKEM(p)) for p in (512, 768, 1024)},
     **{f"pqcrypto-ml-dsa-{p}": (lambda p=p: PQSignature(p)) for p in (44, 65, 87)},
+    **{f"pycryptodome-slh-dsa-sha2-{p}": (lambda p=p: SLHSignature(p)) for p in SLH_VECTORS},
     **{f"cryptography-{k.lower()}": (lambda k=k: ClassicalSignature(k)) for k in ("Ed25519", "ECDSA-P256", "RSA-PSS-2048")},
     "cryptography-x25519": X25519Adapter,
     "cryptography-ecdh-p256": P256Adapter,

@@ -1,5 +1,5 @@
 import { API_BASE_URL } from '../../config';
-import type { Capabilities, Comparison, CreateExperiment, Experiment, ExportFormat, Implementation, Job, Overview, Registration, Result, Validation } from './types';
+import type { ActiveRun, Capabilities, Comparison, CreateExperiment, Experiment, ExportFormat, Implementation, Job, Overview, Registration, Result, Validation } from './types';
 
 const base = `${API_BASE_URL}/api/cryptography`;
 export class CryptoApiError extends Error {
@@ -27,15 +27,18 @@ export const api = {
   capabilities: (signal?: AbortSignal) => request<Capabilities>('/capabilities', 'GET', undefined, signal),
   implementations: (signal?: AbortSignal) => request<{ items: Implementation[]; connected: boolean }>('/implementations', 'GET', undefined, signal),
   experiments: (signal?: AbortSignal) => request<{ items: Experiment[]; total: number }>('/experiments', 'GET', undefined, signal),
+  savedExperiments: (page: number, query: string, signal?: AbortSignal) => request<{ items: Experiment[]; total: number }>(
+    `/experiments?${new URLSearchParams({ retained: 'true', page: String(page), q: query })}`, 'GET', undefined, signal),
   experiment: (value: string, signal?: AbortSignal) => request<Experiment>(`/experiments/${id(value)}`, 'GET', undefined, signal),
   result: (value: string, signal?: AbortSignal) => request<Result>(`/experiments/${id(value)}/results`, 'GET', undefined, signal),
   create: (value: CreateExperiment) => request<Experiment>('/experiments', 'POST', value),
   run: (value: string) => request<Job>(`/experiments/${id(value)}/run`, 'POST'),
+  activeRun: (signal?: AbortSignal) => request<{ job: ActiveRun | null }>('/jobs/active', 'GET', undefined, signal),
   rename: (value: string, name: string, rowVersion: number) => request<Experiment>(`/experiments/${id(value)}`, 'PATCH', { name, rowVersion }),
   remove: (value: string) => request<void>(`/experiments/${id(value)}`, 'DELETE'),
   job: (value: string, signal?: AbortSignal) => request<Job>(`/jobs/${id(value)}`, 'GET', undefined, signal),
   cancel: (value: string) => request<Job>(`/jobs/${id(value)}/cancel`, 'POST'),
-  compare: (experimentIds: string[], baselineExperimentId?: string) => request<Comparison>('/compare', 'POST', { experimentIds, baselineExperimentId }),
+  compare: (experimentIds: string[], signal?: AbortSignal) => request<Comparison>('/compare', 'POST', { experimentIds }, signal),
   register: (value: Registration) => request<unknown>('/implementations', 'POST', value),
   validate: (value: string) => request<Validation>(`/implementations/${id(value)}/validate`, 'POST'),
 };

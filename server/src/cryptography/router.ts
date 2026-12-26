@@ -9,6 +9,8 @@ import type { MeasurementState } from './types.js';
 import { compareResults, exportResult } from './exports.js';
 import { evaluatorCapabilities } from './evaluation.js';
 import { canReview, researchRepository } from './research.js';
+import { draftContent, projectOrigin, projectRevision, studioProjects } from './studio-projects.js';
+import { inspectProject } from './studio-validation.js';
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 const route = (fn: Handler) => (req: Request, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
@@ -24,6 +26,7 @@ export function cryptoErrorHandler(error: unknown, _req: Request, res: Response,
 export function createCryptographyRouter(db: Db, options: { service?: CryptoService; onJobCreated?: () => void } = {}) {
   const router = Router(), repo = createCryptoRepository(db), service = options.service ?? createCryptoService();
   const research = researchRepository(db);
+  const studio = studioProjects(db);
   router.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!req.user) return res.status(401).json({ error: 'Authentication required.', errorCode: 'CRYPTO_AUTH_REQUIRED' });
@@ -55,6 +58,43 @@ export function createCryptographyRouter(db: Db, options: { service?: CryptoServ
   router.get('/research', route(async (req, res) => res.json({ items: await research.list(owner(req), false), canReview: canReview(owner(req)) })));
   router.get('/research/review', route(async (req, res) => res.json({ items: await research.list(owner(req), true) })));
   router.get('/research/sdk', route(async (_req, res) => res.json(await service.request('/sdk'))));
+  router.get('/research/projects', route(async (req, res) => res.json({ items: await studio.list(owner(req)) })));
+  router.post('/research/projects', route(async (req, res) => {
+    const body = record(req.body); exact(body, ['manifestText', 'files', 'origin']);
+    const actor = owner(req), origin = projectOrigin(body.origin), content = draftContent(body);
+    if (origin?.type === 'project') await studio.get(actor, origin.id);
+    if (origin?.type === 'version' && (await research.detail(actor, origin.id)).version.ownerId !== actor) throw missing();
+    const project = await studio.create(actor, content, origin);
+    res.status(201).json({ ...project, validation: inspectProject(project).report });
+  }));
+  router.get('/research/projects/:id', route(async (req, res) => {
+    const project = await studio.get(owner(req), id(req));
+    res.json({ ...project, validation: inspectProject(project).report });
+  }));
+  router.patch('/research/projects/:id', route(async (req, res) => {
+    const body = record(req.body); exact(body, ['revision', 'manifestText', 'files']);
+    const content = draftContent(body);
+    const project = await studio.save(owner(req), id(req), projectRevision(body.revision), content);
+    res.json({ ...project, validation: inspectProject(project).report });
+  }));
+  router.post('/research/projects/:id/submit', route(async (req, res) => {
+    const body = record(req.body); exact(body, ['revision']);
+    const actor = owner(req);
+    const project = await studio.snapshot(actor, id(req), projectRevision(body.revision));
+    const { manifest, artifact, report } = inspectProject(project);
+    if (!manifest || !report.valid) invalid('Resolve the project diagnostics before submitting for review.');
+    const key = `${manifest.implementationId}@${manifest.version}`;
+    let version;
+    try { version = await research.create(actor, { manifest, artifact: { files: artifact.files } }); }
+    catch (error) {
+      if (!(error instanceof CryptoError) || error.status !== 409) throw error;
+      version = (await research.list(actor, false)).find(item => item.key === key);
+      if (!version || JSON.stringify(version.manifest) !== JSON.stringify(manifest)) throw error;
+    }
+    if (version.state === 'draft') version = await research.action(actor, version.id, { action: 'submit' }, service);
+    if (version.state === 'submitted') version = await research.action(actor, version.id, { action: 'check' }, service);
+    res.json(version);
+  }));
   router.get('/research/algorithms', route(async (req, res) => {
     const list = await liveCatalog(owner(req));
     const specs = new Map<string, { id: string; category: string; family: string; implementations: string[] }>();
@@ -123,8 +163,15 @@ export function createCryptographyRouter(db: Db, options: { service?: CryptoServ
     const page = Math.max(1, Math.min(1000, Number(req.query.page) || 1));
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
     if (!Number.isInteger(page) || !Number.isInteger(limit)) invalid('Invalid pagination.');
-    const filter = { ownerId: owner(req), deletedAt: null };
-    const [items, total] = await Promise.all([repo.experiments.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit).toArray(), repo.experiments.countDocuments(filter)]);
+    const ownerId = owner(req);
+    const retained = req.query.retained === 'true';
+    const ids = retained ? await repo.jobs.distinct('experimentId', { ownerId, status: 'completed', result: { $exists: true } }) : undefined;
+    const query = retained && typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 200) : '';
+    const search = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : undefined;
+    const filter = { ownerId, deletedAt: null, ...(ids ? { _id: { $in: ids } } : {}), ...(search ? { $or: [
+      { name: search }, { _id: search }, { 'configuration.implementationIds': search }, { 'configuration.protocol.groups': search },
+    ] } : {}) };
+    const [items, total] = await Promise.all([repo.experiments.find(filter).sort({ updatedAt: -1, _id: 1 }).skip((page - 1) * limit).limit(limit).toArray(), repo.experiments.countDocuments(filter)]);
     res.json({ items: items.map(publicExperiment), total });
   }));
   async function validateProtocolAvailability(config: import('./types.js').Configuration) {
@@ -157,6 +204,11 @@ export function createCryptographyRouter(db: Db, options: { service?: CryptoServ
     const job = await repo.enqueue(owner(req), id(req), implementations);
     options.onJobCreated?.(); res.status(202).json(publicJob(job));
   }));
+  router.get('/jobs/active', route(async (req, res) => {
+    const job = await repo.activeRun(owner(req));
+    res.json({ job: job ? { id: job.id, experimentId: job.experimentId, name: job.snapshot.name,
+      status: job.cancelRequested || job.cancelPending ? 'cancelling' : job.status } : null });
+  }));
   router.get('/jobs/:id', route(async (req, res) => res.json(publicJob(await repo.job(owner(req), id(req))))));
   router.post('/jobs/:id/cancel', route(async (req, res) => {
     exact(record(req.body ?? {}), []);
@@ -174,7 +226,7 @@ export function createCryptographyRouter(db: Db, options: { service?: CryptoServ
   }));
   router.post('/compare', route(async (req, res) => {
     const body = record(req.body); exact(body, ['experimentIds', 'baselineExperimentId']);
-    if (!Array.isArray(body.experimentIds) || body.experimentIds.length < 2 || body.experimentIds.length > 8) invalid('Compare two to eight experiments.');
+    if (!Array.isArray(body.experimentIds) || body.experimentIds.length < 1 || body.experimentIds.length > 8) invalid('Select one to eight experiments.');
     const ids = body.experimentIds.map(i => textValue(i, 100));
     if (new Set(ids).size !== ids.length) invalid('Duplicate experiments.');
     const baseline = body.baselineExperimentId === undefined ? undefined : textValue(body.baselineExperimentId, 100);

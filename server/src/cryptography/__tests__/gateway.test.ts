@@ -40,6 +40,93 @@ describe('gateway', () => {
     expect((await request(api).get('/crypto/health').set('test-owner', 'a')).body.connected).toBe(false);
     expect((await request(api).get('/crypto/experiments').set('test-owner', 'a')).body.total).toBe(1);
   });
+  it('lists retained results independently of newer drafts and failed reruns', async () => {
+    const repo = createCryptoRepository(db);
+    const saved = await repo.create('a', { ...input, name: 'Two algorithms [comparison]' });
+    await repo.enqueue('a', saved.id, [implementation]);
+    await repo.finish((await repo.claim())!, 'completed', result);
+    await repo.enqueue('a', saved.id, [implementation]);
+    await repo.finish((await repo.claim())!, 'failed');
+    const newer = await repo.create('a', input);
+    await repo.experiments.updateOne({ _id: newer.id }, { $set: { updatedAt: '2099-01-01' } });
+    const api = request(app());
+    const response = await api.get('/crypto/experiments?retained=true&limit=1').set('test-owner', 'a');
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ total: 1, items: [{ id: saved.id, status: 'failed' }] });
+    expect((await api.get('/crypto/experiments?retained=true').set('test-owner', 'b')).body).toEqual({ total: 0, items: [] });
+    const searched = await api.get('/crypto/experiments?retained=true&q=%5Bcomparison%5D').set('test-owner', 'a');
+    expect(searched.body.total).toBe(1);
+    const loaded = await api.post('/crypto/compare').set('test-owner', 'a').set('X-Crypto-Request', '1').send({ experimentIds: [saved.id] });
+    expect(loaded.status).toBe(200);
+    expect(loaded.body.items[0]).toMatchObject({ experiment: { id: saved.id }, result });
+  });
+});
+describe('research studio projects', () => {
+  const source = `class Adapter(SignatureAdapter):
+    def metadata(self): return {}
+    def keygen(self): return binding.keygen()
+    def sign(self, secret, message): return binding.sign(secret, message)
+    def verify(self, public, message, signature): return binding.verify(public, message, signature)
+    def key_sizes(self, pair): return binding.key_sizes(pair)
+`;
+  const manifest = { schemaVersion: 1, contractVersion: 1, name: 'Test adapter', algorithmName: 'Research signature',
+    implementationId: 'research-studio-test', algorithmId: 'studio-signature', version: '1.0.0', classification: 'experimental',
+    category: 'signature', family: 'Test', language: 'Python', author: 'Researcher', license: 'MIT', parameterSet: 'Local test',
+    sourceReference: 'https://example.test/sdk', sourceRevision: 'test', operations: ['keygen', 'sign', 'verify'],
+    dependencies: [], build: 'Python adapter', targetOS: ['linux'], targetArch: ['arm64'], description: 'Static test fixture',
+    resources: { memoryMiB: 128, timeoutSeconds: 30 }, references: [], securityClaims: '' };
+  const draft = { manifestText: JSON.stringify(manifest), files: [{ path: 'adapter.py', content: source }] };
+  const path = '/crypto/research/projects';
+
+  it('persists incomplete projects privately, validates edits, and creates immutable review snapshots', async () => {
+    const api = request(app());
+    const write = (r: ReturnType<typeof api.post>, actor = 'researcher') => r.set('test-owner', actor).set('X-Crypto-Request', '1');
+    expect((await api.post(path).send(draft)).status).toBe(401);
+    expect((await api.post(path).set('test-owner', 'researcher').send(draft)).status).toBe(403);
+    const created = await write(api.post(path)).send({ manifestText: '{', files: [] });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.validation.valid).toBe(false);
+    const project = `${path}/${created.body.id}`;
+    vi.stubEnv('CRYPTO_REVIEW_ADMIN_IDS', 'reviewer');
+    expect((await api.get(project).set('test-owner', 'reviewer')).status).toBe(404);
+    expect((await write(api.patch(project), 'reviewer').send({ ...draft, revision: 1 })).status).toBe(404);
+    expect((await write(api.post(path), 'reviewer').send({ ...draft, origin: { type: 'project', id: created.body.id } })).status).toBe(404);
+    expect((await write(api.post(`${project}/submit`)).send({ revision: 1 })).status).toBe(400);
+    const edited = await write(api.patch(project)).send({ ...draft, revision: 1 });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(edited.body.validation.valid, JSON.stringify(edited.body.validation)).toBe(true);
+    expect((await write(api.patch(project)).send({ ...draft, revision: 1 })).status).toBe(409);
+    expect((await write(api.post(`${project}/submit`), 'reviewer').send({ revision: 2 })).status).toBe(404);
+    const submitted = await write(api.post(`${project}/submit`)).send({ revision: 2 });
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+    expect(submitted.body.state).toBe('pending-review');
+    expect(submitted.body.manifest.artifactDigest).toBe(edited.body.validation.digest);
+    expect((await write(api.post(`${project}/submit`)).send({ revision: 2 })).body.id).toBe(submitted.body.id);
+    const next = await write(api.patch(project)).send({ ...draft, revision: 2, files: [{ path: 'adapter.py', content: `${source}\n# revised\n` }] });
+    expect(next.body.revision).toBe(3);
+    expect((await write(api.post(`${project}/submit`)).send({ revision: 3 })).status).toBe(409);
+    const versionPath = `/crypto/research/versions/${submitted.body.id}`;
+    expect((await api.get(`${versionPath}/artifact`).set('test-owner', 'reviewer')).body.files).toEqual(draft.files);
+    expect((await api.get(versionPath).set('test-owner', 'researcher')).body.executionAvailable).toBe(false);
+    const revised = await write(api.patch(project)).send({ manifestText: JSON.stringify({ ...manifest, version: '1.0.1' }), files: next.body.files, revision: 3 });
+    const newVersion = await write(api.post(`${project}/submit`)).send({ revision: revised.body.revision });
+    expect(newVersion.body.id).not.toBe(submitted.body.id);
+    expect(newVersion.body.manifest.artifactDigest).not.toBe(submitted.body.manifest.artifactDigest);
+    expect((await api.get(versionPath).set('test-owner', 'researcher')).body.history).toHaveLength(2);
+  });
+
+  it('reports source lines, incompatible signatures, missing operations and stubs', async () => {
+    const files = [{ path: 'adapter.py', content: `class Adapter(SignatureAdapter):\n    async def keygen(self): return 1\n    def sign(self, secret, message): raise NotImplementedError()\n` },
+      { path: 'syntax.py', content: 'def unfinished(\n' }];
+    const response = await request(app()).post(path).set('test-owner', 'a').set('X-Crypto-Request', '1').send({ ...draft, files });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    expect(response.body.validation.methods).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'keygen', status: 'incompatible', path: 'adapter.py', line: 2 }),
+      expect.objectContaining({ name: 'sign', status: 'stub', line: 3 }),
+      expect.objectContaining({ name: 'verify', status: 'missing' }),
+    ]));
+    expect(response.body.validation.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'syntax.py', line: expect.any(Number) })]));
+  });
 });
 describe('durable repository and runner', () => {
   it('persists a completed immutable result and final worker progress', async () => {
@@ -55,6 +142,30 @@ describe('durable repository and runner', () => {
     const attempts = await Promise.allSettled([repo.enqueue('a', e.id, [implementation]), repo.enqueue('a', e.id, [implementation])]);
     expect(attempts.filter(a => a.status === 'fulfilled')).toHaveLength(1);
     const claims = await Promise.all([repo.claim(), repo.claim()]); expect(claims.filter(Boolean)).toHaveLength(1);
+  });
+  it('shares one slot across experiment types and holds it during worker cleanup', async () => {
+    const repo = createCryptoRepository(db);
+    const experiments = await Promise.all((['benchmark', 'security', 'protocol'] as const).map(experimentType =>
+      repo.create('a', { ...input, name: experimentType, experimentType })));
+    const attempts = await Promise.all(experiments.map(experiment =>
+      repo.enqueue('a', experiment.id, [implementation]).catch(error => error)));
+    expect(attempts.filter(attempt => attempt.errorCode === 'CRYPTO_ACTIVE_JOB')).toHaveLength(2);
+    const first = (await repo.claim())!;
+    const api = request(app());
+    const path = '/crypto/jobs/active';
+    expect((await api.get(path)).status).toBe(401);
+    expect((await api.get(path).set('test-owner', 'b')).body).toEqual({ job: null });
+    expect((await api.get(path).set('test-owner', 'a')).body.job).toMatchObject({ id: first.id, status: 'queued' });
+    await repo.finish(first, 'failed', undefined, 'Worker offline', true);
+    expect((await api.get(path).set('test-owner', 'a')).body.job.status).toBe('cancelling');
+    await expect(repo.enqueue('a', experiments[0].id, [implementation])).rejects.toMatchObject({ errorCode: 'CRYPTO_ACTIVE_JOB' });
+    // Pending cleanup is scheduled after finish; advance the lease clock for this test.
+    await repo.jobs.updateOne({ _id: first.id }, { $set: { nextPollAt: new Date(0) } });
+    await createCryptoJobRunner(db, { service: { catalog: async () => [], request: async <T>() => ({} as T) } }).tick();
+    expect((await api.get(path).set('test-owner', 'a')).body).toEqual({ job: null });
+    await expect(repo.enqueue('a', experiments[0].id, [implementation])).resolves.toMatchObject({ active: true });
+    const otherOwner = await repo.create('b', input);
+    await expect(repo.enqueue('b', otherOwner.id, [implementation])).resolves.toMatchObject({ ownerId: 'b' });
   });
   it('recovers expired leases and retains earlier successful results after a failed run', async () => {
     const repo = createCryptoRepository(db), e = await repo.create('a', input);
@@ -135,6 +246,8 @@ describe('validation and exports', () => {
     expect(exportResult({ ...experiment, name: '<script>alert(1)</script>' }, result, 'report.html').body).not.toContain('<script>');
     const second = { ...result, environment: { cpu: 'same', timestamp: 'two', workerId: 'two' } };
     expect(compareResults([{ experiment, result }, { experiment: { ...experiment, id: 'two' }, result: second }]).comparable).toBe(true);
+    const otherAlgorithm = { ...second, implementations: [{ ...implementation, id: 'other-kem', library: 'other' }] };
+    expect(compareResults([{ experiment, result }, { experiment, result: otherAlgorithm }])).toMatchObject({ comparable: false, workloadMatched: true });
     expect(comparableEnvironment({ cpu: 'different', workerId: 'x' })).toEqual({ cpu: 'different' });
     expect(compareResults([{ experiment, result }, { experiment, result: { ...second, environment: { cpu: 'different' } } }]).comparable).toBe(false);
   });

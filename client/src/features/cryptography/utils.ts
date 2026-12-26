@@ -22,6 +22,14 @@ export function bytes(value: number | null | undefined) {
 }
 export const date = (value?: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : '—';
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed. Please retry.';
+export function downloadText(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 export function commonOperations(items: Implementation[]) {
   if (!items.length || new Set(items.map(item => item.category)).size !== 1) return [];
   return items[0].operations.filter(operation => items.every(item => item.operations.includes(operation)));
@@ -127,4 +135,5 @@ export function histogram(samples: number[], bins = 12) {
   values.forEach(value => rows[width ? Math.min(count - 1, Math.floor((value - min) / width)) : 0].count++);
   return rows;
 }
-export const caseLabel = (row: OperationResult) => `${row.implementationId} · ${row.operation} · ${row.messageBytes == null ? 'no input dimension' : `${row.messageBytes} B`} · repetition ${row.repetition}`;
+export const caseLabel = (row: OperationResult) =>
+  [row.implementationId, row.operation, row.messageBytes == null ? '' : `${row.messageBytes} B`, `repeat ${row.repetition}`].filter(Boolean).join(' · ');

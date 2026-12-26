@@ -1,0 +1,104 @@
+.crypto-overview {
+  --crypto-header-glow: radial-gradient(ellipse 35rem 25rem at 68% 3rem, var(--color-primary-soft), transparent);
+  padding-bottom: 2rem;
+}
+
+.crypto-overview-hero {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: clamp(3rem, 8cqi, 6.25rem) clamp(.75rem, 3cqi, 2rem);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.crypto-lab .crypto-overview-hero h1 {
+  max-width: 21ch;
+  font-size: clamp(2.45rem, 6.1cqi, 5rem);
+  line-height: 1.02;
+  letter-spacing: -.055em;
+  text-wrap: balance;
+}
+
+.crypto-lab .crypto-overview-hero p {
+  max-width: 60ch;
+  margin: 1.2rem auto 1.65rem;
+  color: var(--crypto-muted);
+  font-size: clamp(1rem, 1.6cqi, 1.16rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.crypto-overview-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; }
+.crypto-overview-actions .crypto-button { min-height: 42px; padding-inline: .95rem; }
+
+.crypto-overview-workflows, .crypto-overview-activity { width: min(100%, 72rem); margin-inline: auto; }
+.crypto-overview-workflows { padding-block: clamp(2rem, 5cqi, 4rem); }
+.crypto-lab .crypto-overview-workflows > h2, .crypto-lab .crypto-overview-activity-heading h2 {
+  margin: 0;
+  font-size: clamp(1.6rem, 3.2cqi, 2.55rem);
+  line-height: 1.14;
+  letter-spacing: -.035em;
+}
+
+.crypto-overview-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.35rem;
+}
+
+.crypto-overview-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: clamp(1rem, 2.5cqi, 1.6rem);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 12px;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.crypto-lab .crypto-overview-card:is(:hover, :focus-visible) {
+  border-color: var(--crypto-series-1);
+  background: color-mix(in srgb, var(--color-surface) 94%, var(--crypto-series-1));
+  text-decoration: none;
+}
+
+.crypto-overview-card-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  background: var(--color-primary-soft);
+  color: var(--crypto-series-1);
+}
+
+.crypto-lab .crypto-overview-card h3 { margin: .95rem 0 .35rem; font-size: 1.15rem; }
+.crypto-lab .crypto-overview-card p { margin: 0 0 1.1rem; color: var(--crypto-muted); }
+.crypto-overview-card-action { display: inline-flex; align-items: center; gap: .4rem; margin-top: auto; font-weight: 650; }
+
+.crypto-overview-activity {
+  padding: clamp(.8rem, 2.6cqi, 1.65rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--crypto-panel-radius);
+  background: var(--color-surface-2);
+}
+.crypto-overview-activity-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .65rem 1rem; margin-bottom: 1rem; }
+.crypto-lab .crypto-overview-activity-heading h2 { font-size: clamp(1.45rem, 2.5cqi, 2rem); }
+.crypto-overview-activity-heading .crypto-service { margin: 0; }
+.crypto-overview-service-state { display: flex; align-items: center; gap: .4rem; }
+.crypto-overview-activity > .crypto-metrics { margin-block: 0 1.25rem; }
+.crypto-overview-activity > .crypto-panel { min-width: 0; }
+
+@container (max-width: 700px) {
+  .crypto-overview-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 430px) {
+  .crypto-overview-actions { display: grid; width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crypto-overview-card { transition: none; }
+}

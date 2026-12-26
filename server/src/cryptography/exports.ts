@@ -176,7 +176,8 @@ export function exportResult(experiment: Experiment, result: Result, format: str
         result.operationResults.map(r => [r.implementationId, r.operation, r.messageBytes, r.repetition, r.processId, r.executionOrder, r.baselineRssBytes, r.peakMemoryBytes, r.incrementalPeakRssBytes]))
     }<h2>Between-process statistics</h2>${htmlTable(aggregateColumns, aggregateRows(result))}<h2>Matched baseline comparisons</h2><p>Ratios are candidate divided by baseline. Security targets may differ.</p>${htmlTable(baselineColumns, baselineRows(result))}`;
     const profiling = result.profiling ? `<h2>Profiling</h2><p>Mode: ${escapeHtml(result.profiling.configuration.mode)}. Non-standard timings are diagnostic.</p>${htmlTable(profileColumns, profileRows(result))}` : '';
-    return { filename: `${base}-report.html`, contentType: 'text/html; charset=utf-8', body: body.replace('</body>', () => `${analysis}${profiling}</body>`) };
+    return { filename: `${base}-report.html`, contentType: 'text/html; charset=utf-8',
+      body: body.replace('</body>', () => `${analysis}${profiling}</body>`) };
   }
   throw new CryptoError(400, 'CRYPTO_EXPORT_FORMAT', 'Unsupported export format.');
 }
@@ -188,6 +189,7 @@ function stable(value: unknown): string {
 }
 export function compareResults(items: { experiment: Experiment; result: Result }[], baselineExperimentId?: string) {
   const warnings = new Set<string>();
+  const evidenceWarnings = new Set<string>();
   const baseline = items.find(i => i.experiment.id === baselineExperimentId) ?? items[0];
   for (const item of items) {
     const a = baseline.result, b = item.result;
@@ -223,14 +225,16 @@ export function compareResults(items: { experiment: Experiment; result: Result }
     if (stable(a.profiling?.capabilities) !== stable(b.profiling?.capabilities)) warnings.add('Profiler availability or versions differ.');
     if (stable(comparableEnvironment(a.environment)) !== stable(comparableEnvironment(b.environment))) warnings.add('Recorded environments differ; hardware, runtime and measurement scope must match.');
     const provenance = (r: Result) => r.implementations.map(i => ({ id: i.id, parameterSet: i.parameterSet, securityClaim: i.securityClaim, library: i.library, libraryVersion: i.libraryVersion, sourceRevision: i.sourceRevision, optimization: i.optimization, manifest: i.manifest, workerTarget: i.workerTarget })).sort((x, y) => x.id.localeCompare(y.id));
-    if (stable(provenance(a)) !== stable(provenance(b))) warnings.add('Implementation provenance or security parameters differ; no equivalent-security or universal-winner claim is justified.');
-    if (b.operationResults.some(r => r.failureCount > 0) || [...b.correctnessResults, ...b.securityFindings].some(f => f.status === 'FAIL' || f.status === 'POTENTIAL ISSUE')) warnings.add('Failures or potential issues are present; review correctness and security findings before comparing performance.');
+    if (stable(provenance(a)) !== stable(provenance(b))) evidenceWarnings.add('Implementation provenance or security parameters differ; no equivalent-security or universal-winner claim is justified.');
+    if (b.operationResults.some(r => r.failureCount > 0) || [...b.correctnessResults, ...b.securityFindings].some(f => f.status === 'FAIL' || f.status === 'POTENTIAL ISSUE')) evidenceWarnings.add('Failures or potential issues are present; review correctness and security findings before comparing performance.');
   }
-  const comparable = warnings.size === 0;
+  const workloadMatched = warnings.size === 0;
+  const comparable = workloadMatched && evidenceWarnings.size === 0;
+  for (const warning of evidenceWarnings) warnings.add(warning);
   if (items.some(item => item.result.protocolResult)) warnings.add('Loopback timings and TCP payload counters apply to the recorded local workload.');
   else if (items.some(item => item.result.securityEvaluation)) warnings.add('Compare the scope and evidence of like tests. Findings do not establish equivalent cryptographic security.');
   else warnings.add('Binding-level timings do not prove cryptographic security or constant-time behavior. Within-process confidence intervals do not substitute for independent runs.');
-  return { items, comparable, warnings: [...warnings] };
+  return { items, comparable, workloadMatched, warnings: [...warnings] };
 }
 
 export function comparableEnvironment(value: unknown): unknown {

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Plus, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { api } from './api';
 import { useResource } from './hooks';
 import { ResearchList } from './Research';
@@ -8,11 +8,13 @@ import { RegistryActionLink, RegistryDialog, registryActionPaths, registryPath }
 import type { Implementation, Registration, Validation } from './types';
 import { bytes, categories, errorMessage, filterImplementations } from './utils';
 import { Empty, JsonView, Notice, PageTitle, Panel, ResourceState, StatusBadge } from './components';
+import { quantumClass } from './quantumClass';
+import { StudioActions, StudioProjectsList } from './StudioStart';
 
 const registryViews = [
   { id: 'all', label: 'All Implementations', shortLabel: 'All', to: registryPath },
   { id: 'built-in', label: 'Built-in Implementations', shortLabel: 'Built-in', to: `${registryPath}?view=built-in` },
-  { id: 'mine', label: 'My Implementations', shortLabel: 'Mine', to: `${registryPath}?view=mine` },
+  { id: 'mine', label: 'My Research', shortLabel: 'My Research', to: `${registryPath}?view=mine` },
 ] as const;
 
 const operationLabels: Record<string, string> = {
@@ -31,53 +33,16 @@ function operationLabel(operation: string) {
   return operationLabels[operation] ?? operation.replace(/[-_]/g, ' ').replace(/^./, letter => letter.toUpperCase());
 }
 
-function registrySummary(items: Implementation[]) {
-  let classical = 0;
-  let postQuantum = 0;
-  let custom = 0;
-  for (const item of items) {
-    if (item.custom) custom++;
-    // The catalog has no explicit quantum classification for arbitrary submissions.
-    if (/^FIPS (203|204|205)$/i.test(item.standardization) ||
-        /^(ML-KEM|ML-DSA|SLH-DSA)(?:-|$)/i.test(item.algorithmId)) {
-      postQuantum++;
-    } else if (/classical/i.test(item.standardization) || /^Ed25519$/i.test(item.algorithmId)) {
-      classical++;
-    }
-  }
-  return [['Total', items.length], ['Classical', classical], ['Post-quantum', postQuantum], ['Custom', custom]] as const;
-}
-
 export function Registry() {
   const resource = useResource('registry', api.implementations);
   const [params] = useSearchParams();
   const view = registryViews.find(entry => entry.id === params.get('view'))?.id ?? 'all';
   return (
     <div className="crypto-registry">
-      <PageTitle title="Algorithm Registry" actions={
-        <>
-          <RegistryActionLink className="crypto-button crypto-primary" to={registryActionPaths.newImplementation}><Plus size={15} aria-hidden="true"/>New Implementation</RegistryActionLink>
-          <RegistryActionLink className="crypto-button" to={registryActionPaths.sdk}>Researcher SDK</RegistryActionLink>
-          <details className="crypto-registry-advanced">
-            <summary className="crypto-button">Advanced Actions <ChevronDown size={14} aria-hidden="true"/></summary>
-            <div><RegistryActionLink to={registryActionPaths.registerMetadata} onClick={event => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              const menu = event.currentTarget.closest('details');
-              if (menu) {
-                menu.open = false;
-                menu.querySelector('summary')?.focus();
-              }
-            }}>Register reviewed metadata</RegistryActionLink></div>
-          </details>
-        </>
+      <PageTitle title="Algorithm Research Studio" actions={
+        <RegistryActionLink to={registryActionPaths.sdk}>Researcher SDK</RegistryActionLink>
       }/>
-      {resource.data && (
-        <dl className="crypto-metrics crypto-registry-summary" aria-label="Registry totals">
-          {registrySummary(resource.data.items).map(([label, count]) => (
-            <div className="crypto-metric" key={label}><dt>{label}</dt><dd>{count.toLocaleString()}</dd></div>
-          ))}
-        </dl>
-      )}
+      <StudioActions/>
       <nav className="crypto-tabs crypto-registry-views" aria-label="Registry views">
         {registryViews.map(entry => (
           <Link key={entry.id} to={entry.to} aria-label={entry.label} aria-current={view === entry.id ? 'page' : undefined}>
@@ -86,7 +51,7 @@ export function Registry() {
           </Link>
         ))}
       </nav>
-      {view === 'mine' ? <ResearchList embedded/> : <RegistryCatalog resource={resource} builtIn={view === 'built-in'}/>}
+      {view === 'mine' ? <><StudioProjectsList/><ResearchList embedded/></> : <RegistryCatalog resource={resource} builtIn={view === 'built-in'}/>}
       <Outlet/>
     </div>
   );
@@ -102,13 +67,15 @@ function RegistryCatalog({ resource, builtIn }: {
   const [availability, setAvailability] = useState('all');
   const [kind, setKind] = useState('all');
   const [classification, setClassification] = useState('all');
+  const [quantum, setQuantum] = useState('all');
   const scope = (resource.data?.items ?? []).filter(item => !builtIn || !item.custom);
   const items = filterImplementations(scope, query, category, availability).filter(item =>
     (builtIn || kind === 'all' || (kind === 'custom') === item.custom) &&
+    (quantum === 'all' || (quantumClass(item) ?? 'Unclassified') === quantum) &&
     (classification === 'all' || (item.manifest?.classification ?? (item.standardization ? 'standardized' : 'experimental')) === classification));
   const canEvaluate = capabilities.data?.securityEvaluators?.some(evaluator => evaluator.supported) ?? false;
   const filtered = Boolean(query.trim() || category !== 'all' || availability !== 'all' ||
-    (!builtIn && kind !== 'all') || classification !== 'all');
+    (!builtIn && kind !== 'all') || classification !== 'all' || quantum !== 'all');
 
   function clearFilters() {
     setQuery('');
@@ -116,6 +83,7 @@ function RegistryCatalog({ resource, builtIn }: {
     setAvailability('all');
     setKind('all');
     setClassification('all');
+    setQuantum('all');
   }
 
   return (
@@ -136,6 +104,14 @@ function RegistryCatalog({ resource, builtIn }: {
               <select value={category} onChange={e => setCategory(e.target.value)}>
                 <option value="all">Any</option>
                 {categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+            </label>
+            <label>Quantum classification
+              <select value={quantum} onChange={e => setQuantum(e.target.value)}>
+                <option value="all">Any</option>
+                <option>Classical</option>
+                <option>Post-quantum</option>
+                <option>Unclassified</option>
               </select>
             </label>
             <label>Availability
@@ -176,6 +152,7 @@ function RegistryTable({ items, canEvaluate }: { items: Implementation[]; canEva
         <tbody role="rowgroup">{items.map(item => {
           const id = encodeURIComponent(item.id);
           const detail = `${registryPath}/${id}`;
+          const classification = quantumClass(item);
           const supportsEvaluation = canEvaluate && item.operations.includes('keygen') &&
             ['kem', 'signature', 'key-agreement'].includes(item.category);
           return (
@@ -186,7 +163,9 @@ function RegistryTable({ items, canEvaluate }: { items: Implementation[]; canEva
                 {(item.parameterSet || item.custom) && <small>{[item.parameterSet, item.managed ? 'Private custom' : item.custom ? 'Custom' : ''].filter(Boolean).join(' · ')}</small>}
               </th>
               <td role="cell"><span className="crypto-registry-cell-label" aria-hidden="true">Category</span>
-                {categories.find(category => category.id === item.category)?.label ?? item.category}<small>{item.family}</small>
+                {categories.find(category => category.id === item.category)?.label ?? item.category}
+                {classification && <small className="crypto-quantum-label">{classification}</small>}
+                <small>{item.family}</small>
               </td>
               <td role="cell"><span className="crypto-registry-cell-label" aria-hidden="true">Library</span>
                 {item.library}<small>{item.libraryVersion} · {item.language}</small>

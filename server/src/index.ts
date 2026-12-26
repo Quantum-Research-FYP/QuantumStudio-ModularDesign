@@ -82,6 +82,7 @@ export function createApp(database: Db, onJobCreated?: () => void, onCryptoJobCr
   });
 
   // Body parsing and cookies
+  app.use('/api/cryptography/research', express.json({ limit: '256kb' }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());

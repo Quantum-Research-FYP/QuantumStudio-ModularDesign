@@ -1,20 +1,17 @@
-import type { MouseEventHandler, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { Modal } from './components';
 
 export const registryPath = '/cryptography/registry';
 export const registryActionPaths = {
-  newImplementation: '/cryptography/algorithms/new',
   sdk: '/cryptography/sdk',
   registerMetadata: '/cryptography/registry/register',
 };
 
-export function RegistryActionLink({ to, children, className, onClick }: {
+export function RegistryActionLink({ to, children }: {
   to: string;
   children: ReactNode;
-  className?: string;
-  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   const location = useLocation();
   const fromRegistry = location.pathname.replace(/\/$/, '') === registryPath;
@@ -23,8 +20,6 @@ export function RegistryActionLink({ to, children, className, onClick }: {
       to={{ pathname: to, search: location.search }}
       state={{ fromRegistry: fromRegistry || location.state?.fromRegistry === true }}
       replace={!fromRegistry}
-      className={className}
-      onClick={onClick}
       aria-haspopup="dialog"
     >
       {children}

@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertCircle, Download, Loader2, RefreshCw, X } from 'lucide-react';
 import { downloadExport } from './api';
-import type { ExportFormat, Finding } from './types';
+import type { ActiveRun, ExportFormat, Finding } from './types';
 import { errorMessage } from './utils';
 
-export function PageTitle({ eyebrow, title, description, actions }: { eyebrow?: string; title: string; description?: string; actions?: ReactNode }) {
-  return <header className="crypto-page-title"><div>{eyebrow && <span className="crypto-eyebrow">{eyebrow}</span>}<h1>{title}</h1>{description && <p>{description}</p>}</div>{actions && <div className="crypto-actions">{actions}</div>}</header>;
+export function PageTitle({ eyebrow, title, description, actions, breadcrumb }: {
+  eyebrow?: string; title: string; description?: string; actions?: ReactNode; breadcrumb?: ReactNode;
+}) {
+  return <header className="crypto-page-title"><div>{breadcrumb}{eyebrow && <span className="crypto-eyebrow">{eyebrow}</span>}<h1>{title}</h1>{description && <p>{description}</p>}</div>{actions && <div className="crypto-actions">{actions}</div>}</header>;
 }
 export function Panel({ title, subtitle, children, className = '' }: { title: string; subtitle?: string; children: ReactNode; className?: string }) {
   return <section className={`crypto-panel ${className}`}><header><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</header>{children}</section>;
@@ -20,6 +23,10 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
   return <div className={`crypto-notice ${error ? 'crypto-notice-error' : ''}`} role={error ? 'alert' : 'note'}><AlertCircle size={16} aria-hidden="true"/><div>{children}</div></div>;
 }
+export function ActiveRunNotice({ run }: { run: ActiveRun }) {
+  return <Notice><span role="status">{run.name} is {run.status}. You can start another test when this run ends.{' '}
+    {run.status !== 'cancelling' && <Link to={`/cryptography/experiments/${encodeURIComponent(run.experimentId)}?job=${encodeURIComponent(run.id)}`}>View current run</Link>}</span></Notice>;
+}
 export function ResourceState({ loading, error, retry, hasData = false }: { loading: boolean; error?: string; retry: () => void; hasData?: boolean }) {
   return <>{loading && <p className="crypto-loading" role="status"><Loader2 size={16} className="crypto-spin" aria-hidden="true"/>{hasData ? 'Refreshing retained data…' : 'Loading research data…'}</p>}{error && <Notice error>{error} {hasData && 'Previously loaded data is retained.'} <button className="crypto-button" onClick={retry}><RefreshCw size={14}/>Retry</button></Notice>}</>;
 }
@@ -27,7 +34,9 @@ export function StatusBadge({ value }: { value: string }) {
   const tone = ['completed', 'PASS', 'available'].includes(value) ? 'good' : ['failed', 'FAIL', 'POTENTIAL ISSUE'].includes(value) ? 'bad' : ['running', 'queued'].includes(value) ? 'active' : 'neutral';
   return <span className={`crypto-status crypto-status-${tone}`}>{value}</span>;
 }
-export function ExportButton({ experimentId, security, protocol }: { experimentId: string; security?: boolean; protocol?: boolean }) {
+export function ExportButton({ experimentId, security, protocol }: {
+  experimentId: string; security?: boolean; protocol?: boolean;
+}) {
   const [format, setFormat] = useState<ExportFormat>('json');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -35,9 +44,37 @@ export function ExportButton({ experimentId, security, protocol }: { experimentI
     setBusy(true); setError('');
     try { await downloadExport(experimentId, format); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
-  return <div className="crypto-export"><div className="crypto-actions"><select aria-label="Export format" value={format} onChange={e => setFormat(e.target.value as ExportFormat)}>
-    <option value="json">Full result JSON</option>{protocol ? <><option value="protocol-summary.csv">Protocol summary CSV</option><option value="protocol-raw.csv">Raw protocol CSV</option><option value="protocol-traffic.csv">Traffic CSV</option><option value="protocol-resources.csv">Participant resources CSV</option><option value="protocol-config.json">Protocol configuration JSON</option></> : security ? <><option value="security-findings.csv">Security findings CSV</option><option value="security-raw.csv">Raw timing CSV</option></> : <><option value="summary.csv">Summary CSV</option><option value="raw.csv">Raw samples CSV</option><option value="aggregates.csv">Repetition aggregates CSV</option><option value="baseline.csv">Baseline comparisons CSV</option><option value="profiling.csv">Profiling CSV</option></>}<option value="environment.json">Environment JSON</option><option value="report.html">HTML report</option>
-  </select><button className="crypto-button" disabled={busy} onClick={() => void download()}><Download size={14}/>{busy ? 'Exporting…' : 'Export'}</button></div>{error && <Notice error>{error}</Notice>}</div>;
+  return <div className="crypto-export">
+    <div className="crypto-actions">
+      <span className="crypto-select-control">
+        <select aria-label="Export format" value={format} onChange={e => setFormat(e.target.value as ExportFormat)}>
+          <option value="json">Full result JSON</option>
+          {protocol ? <>
+            <option value="protocol-summary.csv">Protocol summary CSV</option>
+            <option value="protocol-raw.csv">Raw protocol CSV</option>
+            <option value="protocol-traffic.csv">Traffic CSV</option>
+            <option value="protocol-resources.csv">Participant resources CSV</option>
+            <option value="protocol-config.json">Protocol configuration JSON</option>
+          </> : security ? <>
+            <option value="security-findings.csv">Security findings CSV</option>
+            <option value="security-raw.csv">Raw timing CSV</option>
+          </> : <>
+            <option value="summary.csv">Summary CSV</option>
+            <option value="raw.csv">Raw samples CSV</option>
+            <option value="aggregates.csv">Repetition aggregates CSV</option>
+            <option value="baseline.csv">Baseline comparisons CSV</option>
+            <option value="profiling.csv">Profiling CSV</option>
+          </>}
+          <option value="environment.json">Environment JSON</option>
+          <option value="report.html">HTML report</option>
+        </select>
+      </span>
+      <button type="button" className="crypto-button" disabled={busy} onClick={() => void download()}>
+        <Download size={14} aria-hidden="true"/>{busy ? 'Exporting…' : 'Export'}
+      </button>
+    </div>
+    {error && <Notice error>{error}</Notice>}
+  </div>;
 }
 export function Modal({ title, children, onClose, busy = false, className = '', breadcrumb }: {
   title: string; children: ReactNode; onClose: () => void; busy?: boolean; className?: string; breadcrumb?: ReactNode;

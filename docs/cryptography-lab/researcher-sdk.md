@@ -4,11 +4,11 @@ Phase 4 adds a private implementation/version registry beside the existing insta
 
 ## Researcher workflow
 
-1. Open **Cryptography Lab → SDK** to download the typed interfaces, manifest, and Ed25519 source package. **New implementation** opens the registration wizard, which can load the example or a local JSON manifest.
+1. Open **Cryptography Lab → Registry** and choose **Develop from Scratch**, **Start from Template**, or **Import Project**. The Researcher SDK download still provides typed interfaces, the reviewed Ed25519 manifest, and its source package.
 2. Implement `KEMAdapter`, `SignatureAdapter`, or `KeyAgreementAdapter` using the SDK types. Their public/secret key pairs, operation results, artifact sizes, return values, and cleanup hooks are defined in [interfaces.py](../../cryptography-service/app/algorithms/interfaces.py). Signature verification returns a Boolean; a well-formed invalid signature returns false. Invalid operation inputs may raise `ValueError` or `TypeError`. Do not put key material in logs or result fields.
 3. Native implementations can use reviewed Python bindings to a pinned C/C++ build behind the same adapter contract. The Ed25519 demo uses a pinned PyCA wheel. The workspace accepts C/C++ source declarations for review, but the gateway does not compile native packages and there is no generic standalone native binary runner.
-4. Package one to eight flat UTF-8 source files in `{"files":[{"path":"adapter.py","content":"..."}]}`. A path is a basename, never an archive entry or host path. The framed size limit is 48 KiB. Compute the digest from the worker checkout with `python -m app.algorithms.sdk --digest source.json`. The canonical byte stream sorts filenames ordinally and frames each file as UTF-8 filename, NUL, exact UTF-8 content, NUL. The result is `sha256:<lowercase hex>`. Run `python -m app.algorithms.sdk manifest.json source.json` for local package structure, manifest-field and digest checks. The gateway applies the complete field schema and validates pinned dependency declarations.
-5. Save the draft, submit it, and run static validation. Static checks cover schema, supported primitive operations, package type, digest and declared environment. Approval and execution validation are separate.
+4. Package one to eight flat UTF-8 source files in `{"files":[{"path":"adapter.py","content":"..."}]}`. A path is a basename, never an archive entry or host path. The framed size limit is 128 KiB. Compute the digest from the worker checkout with `python -m app.algorithms.sdk --digest source.json`. The canonical byte stream sorts filenames ordinally and frames each file as UTF-8 filename, NUL, exact UTF-8 content, NUL. The result is `sha256:<lowercase hex>`. Run `python -m app.algorithms.sdk manifest.json source.json` for local package structure, manifest-field and digest checks. The gateway applies the complete field schema and validates pinned dependency declarations.
+5. Edit and autosave a private Studio project. Static analysis parses Python and checks for a direct SDK adapter, concrete required methods, compatible signatures, a valid manifest, and a bounded source package. Native sources are reviewed separately. Submit a passing snapshot to create an immutable version and enter the existing review queue. A project can continue to evolve independently of its submitted versions.
 6. When your version is ready, open its detail to start a benchmark or select **Compare Against Baseline**. Retained results use the same timing, independent repetitions, memory/CPU profiling, comparisons, and exports as built-ins.
 
 AEAD, hash, password hashing, and KDF are SDK interface reservations. Their additional engine lifecycles do not become executable through registration.
@@ -29,7 +29,7 @@ The review workspace exposes the submitted artifact as a JSON attachment for off
 
 ## Security and deployment boundaries
 
-MongoDB keeps bounded source packages in a separate collection from version metadata and audit events. Each account can retain at most 20 versions, each at no more than 48 KiB of framed source. Built-in cache entries contain no private registration or uploaded source. Version and artifact read paths enforce owner or explicit reviewer authorization. The accepted source package format has no archive extraction, symlink, nested path, binary file, or automatic install step.
+MongoDB keeps bounded source packages in a separate collection from version metadata and audit events. Each account can retain at most 20 versions, each at no more than 128 KiB of framed source. Built-in cache entries contain no private registration or uploaded source. Version and artifact read paths enforce owner or explicit reviewer authorization. The accepted source package format has no archive extraction, symlink, nested path, binary file, or automatic install step.
 
 The authenticated gateway admits a managed job only for an owner with a ready version matching the installed descriptor. It forwards only the immutable digest grant. The worker validates that grant and passes the workload to a coordinator launched in its own process group with a minimal environment, no service token in the control payload, and no inherited output streams. Existing process deadlines, resource ceilings, cancellation, and bounded result persistence still apply. This is for **trusted, reviewed installations**. Development subprocesses do not form a hostile-code sandbox, and environment filtering does not substitute for filesystem, OS, or network isolation.
 
@@ -44,6 +44,9 @@ All routes use the existing authenticated cryptography namespace and write prote
 - `GET /research/sdk`: official downloadable manifest, package and interfaces.
 - `GET /research/algorithms`: specification groups from the visible executable catalog.
 - `GET /research`, `POST /research`: own version list or create an immutable draft by supplying a manifest and artifact.
+- `GET /research/projects`, `POST /research/projects`: list or create private editable Studio projects.
+- `GET /research/projects/:id`, `PATCH /research/projects/:id`: read or autosave an owner-scoped draft, with static diagnostics and revision conflict detection.
+- `POST /research/projects/:id/submit`: validate the selected saved revision, compute the canonical digest, and hand an immutable snapshot to the existing review workflow.
 - `GET /research/review`: reviewer-only queue.
 - `GET /research/versions/:id`, `GET /research/versions/:id/artifact`: scoped version details and source attachment.
 - `POST /research/versions/:id/actions`: `{action, note?}` for submit, check, approve, reject, install, validate, refresh-validation, disable, or archive.

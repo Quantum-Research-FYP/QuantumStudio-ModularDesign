@@ -1,6 +1,7 @@
 # Tested Python 3.13 local environment; container targets Python 3.12.
 # Pin native implementation + API runtime and their transitives for reproducibility.
 pqcrypto==0.3.4
+pycryptodome==4.6.0
 cryptography==50.0.2
 fastapi==0.141.1
 uvicorn==0.55.0

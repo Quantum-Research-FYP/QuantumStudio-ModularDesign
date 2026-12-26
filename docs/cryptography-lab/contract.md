@@ -51,6 +51,8 @@ Worker statuses: `queued`, `running`, `completed`, `failed`, `cancelled`.
 ## Gateway
 
 All routes under `/api/cryptography`; existing cookie auth required. Writes require `X-Crypto-Request: 1` plus JSON content type (CSRF defense with existing origin allowlist).
+
+Benchmark, Security Evaluation, and Protocol Lab share one run slot per account. `GET /jobs/active` returns `{job: null}` when the slot is free or `{job: {id, experimentId, name, status}}` with status `queued`, `running`, or `cancelling`. Starting another run while the slot is held returns `409 CRYPTO_ACTIVE_JOB`.
 `GET /health` returns `{enabled, connected, ...service health}`; unavailable service gives disconnected response, never a fake success.
 `GET /overview`: `{registeredImplementations, completedExperiments, activeJobs, availableWorkers: number|null, recentExperiments: Experiment[], service: {enabled, connected}}`.
 `GET /jobs/:id`: Job. `GET /experiments/:id/results`: Result (latest successful immutable run); `GET /experiments/:id/export?format=json|summary.csv|raw.csv|environment.json|report.html`.
