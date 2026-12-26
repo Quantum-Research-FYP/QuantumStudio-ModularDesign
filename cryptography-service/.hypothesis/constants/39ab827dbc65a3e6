@@ -1,0 +1,4 @@
+# file: /Users/macos/Desktop/QuantumStudio-ModularDesign/cryptography-service/app/benchmarking/collectors.py
+# hypothesis_version: 6.151.0
+
+['1', 'Ns', 'all', 'available', 'checkpoint', 'checkpointNs', 'errno', 'id', 'measurement-failed', 'metrics', 'neutral', 'not-selected', 'permission-denied', 'raw', 'reason', 'sched_getaffinity', 'scope', 'start', 'startNs', 'status', 'stopNs', 'unsupported-hardware', 'unsupported-platform', 'value', 'version']

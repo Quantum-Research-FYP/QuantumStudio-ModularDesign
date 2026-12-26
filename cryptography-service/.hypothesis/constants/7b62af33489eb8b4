@@ -1,0 +1,4 @@
+# file: /Users/macos/Desktop/QuantumStudio-ModularDesign/cryptography-service/app/protocols/participants.py
+# hypothesis_version: 6.151.0
+
+[b'\x01', 'applicationNs', 'artifactDigest', 'cpuNs', 'decapsulateNs', 'deriveNs', 'elapsedNs', 'encapsulateNs', 'firstResponseNs', 'handshakeNs', 'handshakeSentBytes', 'keygenNs', 'manifest', 'negotiated', 'port', 'publicExchangeNs', 'receivedBytes', 'sentBytes', 'stages', 'tcpNs']
