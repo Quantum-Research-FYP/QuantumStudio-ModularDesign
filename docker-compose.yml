@@ -60,6 +60,52 @@ services:
       AI_RETAIN_PROMPTS: ${AI_RETAIN_PROMPTS:-false}
       ENABLE_IBM_QUANTUM: ${ENABLE_IBM_QUANTUM:-false}
       IBM_QUANTUM_ENCRYPTION_KEY: ${IBM_QUANTUM_ENCRYPTION_KEY:-}
+      ENABLE_CRYPTOGRAPHY_LAB: ${ENABLE_CRYPTOGRAPHY_LAB:-false}
+      CRYPTO_REVIEW_ADMIN_IDS: ${CRYPTO_REVIEW_ADMIN_IDS:-}
+      CRYPTO_SERVICE_URL: http://cryptography:8001
+      CRYPTO_SERVICE_TOKEN: ${CRYPTO_SERVICE_TOKEN:-}
+      CRYPTO_MAX_CONCURRENT_JOBS: ${CRYPTO_MAX_CONCURRENT_JOBS:-1}
+      CRYPTO_MAX_ITERATIONS: ${CRYPTO_MAX_ITERATIONS:-10000}
+      CRYPTO_JOB_TIMEOUT_MS: ${CRYPTO_JOB_TIMEOUT_MS:-120000}
+      CRYPTO_MAX_RESULT_BYTES: ${CRYPTO_MAX_RESULT_BYTES:-10485760}
+    networks:
+      - default
+      - crypto_internal
+
+  # Opt-in, independent of Qiskit. A failed crypto service never gates server startup.
+  cryptography:
+    profiles: [cryptography]
+    build:
+      context: ./cryptography-service
+    restart: unless-stopped
+    environment:
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CRYPTO_SERVICE_TOKEN: ${CRYPTO_SERVICE_TOKEN:-}
+      CRYPTO_MAX_CONCURRENT_JOBS: ${CRYPTO_MAX_CONCURRENT_JOBS:-1}
+      CRYPTO_MAX_ITERATIONS: ${CRYPTO_MAX_ITERATIONS:-10000}
+      CRYPTO_JOB_TIMEOUT_MS: ${CRYPTO_JOB_TIMEOUT_MS:-120000}
+      CRYPTO_MAX_RESULT_BYTES: ${CRYPTO_MAX_RESULT_BYTES:-10485760}
+      CRYPTO_ALLOW_CUSTOM_EXECUTION: 'false'
+      CRYPTO_TLS_OPENSSL_VERSION: ${CRYPTO_TLS_OPENSSL_VERSION:-}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 1g
+    cpus: 1.0
+    init: true
+    networks:
+      - crypto_internal
+    # No published ports, host mounts, privileged mode or Docker socket.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8001/health',headers={'Authorization':'Bearer '+os.environ.get('CRYPTO_SERVICE_TOKEN','')}); urllib.request.urlopen(r,timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   client:
     build:
@@ -75,3 +121,7 @@ services:
 
 volumes:
   mongo_data:
+
+networks:
+  crypto_internal:
+    internal: true

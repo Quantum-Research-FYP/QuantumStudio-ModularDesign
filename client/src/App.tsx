@@ -22,6 +22,7 @@ const TemplateDetailsPage = lazy(() => import('./pages/TemplateDetailsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const SharedExperimentPage = lazy(() => import('./pages/SharedExperimentPage'));
 const QmlPage = lazy(() => import('./pages/QmlPage'));
+const CryptographyLab = lazy(() => import('./features/cryptography'));
 
 import './styles/variables.css';
 import './styles/global.css';
@@ -71,6 +72,7 @@ export default function App() {
                 <Route path="templates/:templateId" element={<TemplateDetailsPage />} />
                 <Route path="research" element={<ResearchPage />} />
                 <Route element={<ProtectedRoute />}>
+                  <Route path="cryptography/*" element={<CryptographyLab />} />
                   <Route path="results" element={<ResultsPage />} />
                   <Route path="experiments" element={<ExperimentsPage />} />
                   <Route path="settings" element={<SettingsPage />} />

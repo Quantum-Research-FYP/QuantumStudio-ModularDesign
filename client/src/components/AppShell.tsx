@@ -15,6 +15,7 @@ const ROUTE_SEO: Record<string, { title: string; description: string; noIndex?: 
   '/signup': { title: 'Create Account — Quantum Experiment Studio', description: 'Create a Quantum Experiment Studio account.', noIndex: true },
   '/results': { title: 'Run History — Quantum Experiment Studio', description: 'Review saved quantum circuit executions.', noIndex: true },
   '/experiments': { title: 'My Experiments — Quantum Experiment Studio', description: 'Manage saved quantum experiments.', noIndex: true },
+  '/cryptography': { title: 'Cryptography Research Lab — Quantum Studio', description: 'Benchmark, evaluate and compare classical and post-quantum implementations.', noIndex: true },
   '/settings': { title: 'Settings — Quantum Experiment Studio', description: 'Manage your Quantum Experiment Studio account.', noIndex: true },
   '/qml': {
     title: 'Quantum Machine Learning Lab — Quantum Experiment Studio',
@@ -25,12 +26,15 @@ const ROUTE_SEO: Record<string, { title: string; description: string; noIndex?: 
 export default function AppShell() {
   const location = useLocation();
   const noPaddingRoutes = ['/', '/ide', '/create', '/qml'];
-  const isNoPadding = noPaddingRoutes.includes(location.pathname) || location.pathname.startsWith('/qml');
-  const seo = ROUTE_SEO[location.pathname];
+  const isCryptography = location.pathname === '/cryptography' || location.pathname.startsWith('/cryptography/');
+  const isNoPadding = isCryptography || noPaddingRoutes.includes(location.pathname) || location.pathname.startsWith('/qml');
+  const seo = isCryptography
+    ? ROUTE_SEO['/cryptography']
+    : ROUTE_SEO[location.pathname];
   const shouldNoIndex = location.pathname.startsWith('/shared/') || location.pathname === '/simulation-results' || location.pathname === '/auth/callback';
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isCryptography ? ' app-shell--crypto' : ''}`}>
       {seo && <Seo {...seo} path={location.pathname} />}
       {shouldNoIndex && (
         <Seo
@@ -40,7 +44,7 @@ export default function AppShell() {
           noIndex
         />
       )}
-      <Sidebar />
+      <Sidebar compactOnNarrow={isCryptography} />
       <main className={`app-main ${isNoPadding ? 'app-main--no-padding' : ''}`}>
         <Outlet />
       </main>

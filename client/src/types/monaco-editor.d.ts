@@ -22,6 +22,9 @@ declare module 'monaco-editor' {
       getModel(): ITextModel | null;
       getValue(): string;
       setValue(value: string): void;
+      revealLineInCenter(lineNumber: number): void;
+      setPosition(position: { lineNumber: number; column: number }): void;
+      focus(): void;
     }
 
     type IStandaloneEditorConstructionOptions = Record<string, unknown>;
@@ -56,7 +59,7 @@ declare module 'monaco-editor' {
     function registerCompletionItemProvider(
       languageId: string,
       provider: CompletionItemProvider,
-    ): void;
+    ): { dispose(): void };
   }
 
   export enum MarkerSeverity {

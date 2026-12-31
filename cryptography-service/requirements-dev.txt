@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0
+pip-audit==2.10.1
+hypothesis==6.151.0
+sortedcontainers==2.4.0

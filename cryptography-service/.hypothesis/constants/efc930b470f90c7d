@@ -1,0 +1,4 @@
+# file: /Users/macos/Desktop/QuantumStudio-ModularDesign/cryptography-service/app/benchmarking/profiling.py
+# hypothesis_version: 6.151.0
+
+['affinityRequested', 'allocationCount', 'architecture', 'available', 'bytes', 'collector', 'count', 'cpuAffinity', 'freedNativeMemory', 'group', 'hardware', 'heaptrack', 'id', 'memory', 'peakNativeHeap', 'reason', 'sched_setaffinity', 'stackUsage', 'status', 'supported', 'unit', 'valgrind', 'version']
