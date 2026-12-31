@@ -32,10 +32,10 @@ The optional service does not replace or depend on the quantum/QML simulation se
 |  - Step-by-Step Stepper & 3D           Visualizer Sync                - Quantum Fourier Transform |
 |    Rotatable Q-Sphere & Bloch                                                                     |
 +---------------------------------------------------------------------------------------------------+
-|  4. AI CIRCUIT SYNTHESIS             5. EXPERIMENT PERSISTENCE        6. SYSTEM ARCHITECTURE      |
-|  - Natural Language Draft Generator  - Mongo DB Persistence           - React 18 + Vite SPA       |
-|  - Deterministic Safety Validator    - Cryptographic 192-bit Sharing  - Node.js Express API        |
-|  - Immutable Provenance Tracking     - AES-256 Hardware Encryptor     - FastAPI Qiskit Engine     |
+|  4. AI CIRCUIT SYNTHESIS             5. QML RESEARCH STUDIO            6. PERSISTENCE & PLATFORM  |
+|  - Natural Language Draft Generator  - Datasets, Models & Runs        - User-scoped MongoDB data |
+|  - Deterministic Safety Validator    - Tuning & Workflow Pipelines    - Secure sharing & audit  |
+|  - Immutable Provenance Tracking      - IBM Quantum & Model Registry  - React, Express & FastAPI |
 +---------------------------------------------------------------------------------------------------+
 ```
 
@@ -55,8 +55,15 @@ The optional service does not replace or depend on the quantum/QML simulation se
   - [2.4 Integrated Output Terminal & Live Visualizer Sync](#24-integrated-output-terminal--live-visualizer-sync)
 - [3. Interactive Starter Templates & Educational Modules](#3-interactive-starter-templates--educational-modules)
 - [4. AI-Assisted Circuit Synthesis & Provenance Tracking](#4-ai-assisted-circuit-synthesis--provenance-tracking)
-- [5. Experiment Management, Security, & System Architecture](#5-experiment-management-security--system-architecture)
-- [6. Environment Variables, API Routes & Deployment](#6-environment-variables-api-routes--deployment)
+- [5. QML Experiment Studio & Research Workflows](#5-qml-experiment-studio--research-workflows)
+  - [5.1 Dataset Lab & Versioned Data](#51-dataset-lab--versioned-data)
+  - [5.2 Model Lab, Runs & Reproducibility](#52-model-lab-runs--reproducibility)
+  - [5.3 Quantum Execution & Hardware Jobs](#53-quantum-execution--hardware-jobs)
+  - [5.4 Tuning, Workflows & Model Registry](#54-tuning-workflows--model-registry)
+  - [5.5 Analysis, Reporting & Platform Operations](#55-analysis-reporting--platform-operations)
+  - [5.6 User Access, Experience Modes & SDK](#56-user-access-experience-modes--sdk)
+- [6. Experiment Management, Security, & System Architecture](#6-experiment-management-security--system-architecture)
+- [7. Environment Variables, API Routes & Deployment](#7-environment-variables-api-routes--deployment)
 
 ---
 
@@ -171,7 +178,50 @@ Built-in pre-configured quantum algorithm templates (`client/src/templates/`) th
 
 ---
 
-## 5. Experiment Management, Security, & System Architecture
+## 5. QML Experiment Studio & Research Workflows
+
+The QML Studio provides an authenticated workspace for preparing datasets, training and comparing classical and quantum models, managing hardware execution, and keeping experiment artifacts reproducible. Its API is exposed through the Express gateway under `/api/qml/`; persistent records are scoped to the signed-in user.
+
+### 5.1 Dataset Lab & Versioned Data
+
+- **Dataset preparation**: Generate synthetic classification data, load supported real-world benchmarks, or upload a CSV and select its label and feature columns.
+- **Preprocessing controls**: Configure normalization, dimensionality reduction, and a deterministic train/test split with a saved seed.
+- **Dataset inspection**: Visualize and filter samples, inspect class and feature summaries, compare encodings, and export prepared data as CSV.
+- **Versioned snapshots**: Save immutable dataset versions with their preprocessing configuration, split indices, and lineage. Reload or reprocess a version without overwriting its original snapshot.
+
+### 5.2 Model Lab, Runs & Reproducibility
+
+- **Classical, QML, and hybrid models**: Train classical baselines alongside variational quantum classifiers, quantum-kernel models, and hybrid quantum-classical models on the same saved split.
+- **Training and comparison**: Inspect training progress and metrics, compare selected model families, and review run configurations and data fingerprints.
+- **Persistent run history**: Runs retain dataset lineage, parameters, metrics, and an environment/reproducibility manifest.
+- **Repeatable research**: Compare runs, inspect dataset-to-result lineage, rerun saved configurations, and download reproducibility packages.
+
+### 5.3 Quantum Execution & Hardware Jobs
+
+- **Execution targets**: Run circuits on local ideal, statevector, and noisy simulators, or submit compatible circuits to supported IBM Quantum backends.
+- **Background job tracking**: Review queued/running/completed jobs, status logs, results, and cancellation requests.
+- **Credential management**: Store IBM Quantum credentials encrypted at rest; the UI returns credential status without exposing the saved token.
+
+### 5.4 Tuning, Workflows & Model Registry
+
+- **Quantum-aware tuning**: Search model and circuit configurations within trial and shot budgets; inspect Pareto trade-offs such as validation accuracy, circuit depth, and two-qubit gate count.
+- **Reusable workflows**: Define and run multi-step research pipelines, reuse unchanged step results through caching, and inspect per-step run history or rerun a workflow on another saved dataset.
+- **Versioned model registry**: Register models from completed runs with dataset lineage, promote model versions, export model bundles, and run synchronous predictions or queued quantum inference with logs.
+
+### 5.5 Analysis, Reporting & Platform Operations
+
+- **Research analysis tools**: Explore barren-plateau/trainability behavior, ansatz configurations, feature encodings, data re-uploading, and benchmark results.
+- **Explainability and reports**: Inspect model and hardware-oriented explanations and generate downloadable academic-style research reports.
+- **Project operations**: Review project membership and roles, quotas, storage health, audit history, and user-scoped backups.
+- **API namespaces**: QML endpoints are grouped under `/api/qml/` for data, datasets, models, experiments, execution, tuning, workflows, registry, analysis, reports, and platform operations.
+
+### 5.6 User Access, Experience Modes & SDK
+
+- **Authenticated workspace**: The QML page redirects signed-out visitors to login; QML database records and browser-side workspace state are scoped by the authenticated account.
+- **Beginner / Advanced modes**: Beginner mode emphasizes guided summaries, while Advanced mode exposes additional technical details and controls. The choice is remembered per account.
+- **Python SDK examples**: The in-app SDK panel includes snippets for dataset import, model training, run inspection, workflows, and registry operations.
+
+## 6. Experiment Management, Security, & System Architecture
 
 - **Experiment Persistence**: Mongo-backed repository with optimistic locking via `rowVersion`, deferred schema migration, and soft-deletions.
 - **Cryptographic Link Sharing**: 192-bit base64url random share tokens stored exclusively as SHA-256 hashes with privacy controls (`private`, `unlisted`, `public`) and revocation audit logs.
@@ -179,7 +229,7 @@ Built-in pre-configured quantum algorithm templates (`client/src/templates/`) th
 
 ---
 
-## 6. Environment Variables, API Routes & Deployment
+## 7. Environment Variables, API Routes & Deployment
 
 ### Core Microservices
 
