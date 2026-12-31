@@ -10,6 +10,11 @@ export function createQmlRouter(): Router {
    */
   router.all('/*', async (req: Request, res: Response): Promise<void> => {
     try {
+      if (req.path !== '/health' && !req.user?.id) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+
       const simUrl = getSimulationServiceUrl();
       // Target path on simulation service:
       // req.path is relative to the mount point '/api/qml', e.g. '/data/generate'
@@ -17,12 +22,17 @@ export function createQmlRouter(): Router {
       const queryString = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
       const fullUrl = `${targetUrl}${queryString}`;
 
+      const headers: Record<string, string> = {
+        'Content-Type': req.headers['content-type'] || 'application/json',
+        Accept: req.headers['accept'] || 'application/json',
+      };
+      if (req.user?.id) {
+        headers['x-user-id'] = req.user.id;
+      }
+
       const init: RequestInit = {
         method: req.method,
-        headers: {
-          'Content-Type': req.headers['content-type'] || 'application/json',
-          Accept: req.headers['accept'] || 'application/json',
-        },
+        headers,
       };
 
       if (req.method !== 'GET' && req.method !== 'HEAD' && req.body) {

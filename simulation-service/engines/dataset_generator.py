@@ -8,8 +8,8 @@ import math
 import numpy as np
 from typing import List, Dict, Any, Tuple, Optional
 from sklearn.datasets import (
-    make_moons, make_circles, make_classification, make_blobs,
-    load_iris, load_breast_cancer, load_wine, load_digits
+    make_moons, make_classification, make_blobs, make_circles,
+    load_iris, load_breast_cancer, load_wine, load_digits, load_diabetes
 )
 from sklearn.decomposition import PCA
 
@@ -248,7 +248,7 @@ def generate_dataset(
         data = load_iris()
         mask = data.target < 2  # Binary classification: setosa (0) vs versicolor (1)
         X_raw, y_raw = data.data[mask], data.target[mask]
-        n_comp = min(n_features, 4)
+        n_comp = min(n_features, 8)
         pca = PCA(n_components=n_comp)
         X = pca.fit_transform(X_raw)[:n_samples]
         y = y_raw[:n_samples]
@@ -256,7 +256,7 @@ def generate_dataset(
         feature_names = [f"PC{i+1} ({round(float(var)*100, 1)}% var)" for i, var in enumerate(pca.explained_variance_ratio_)]
     elif dataset_type == "breast_cancer":
         data = load_breast_cancer()
-        n_comp = min(n_features, 4)
+        n_comp = min(n_features, 8)
         pca = PCA(n_components=n_comp)
         X = pca.fit_transform(data.data)[:n_samples]
         y = data.target[:n_samples]
@@ -266,7 +266,7 @@ def generate_dataset(
         data = load_wine()
         mask = data.target < 2  # Classes 0 and 1
         X_raw, y_raw = data.data[mask], data.target[mask]
-        n_comp = min(n_features, 4)
+        n_comp = min(n_features, 8)
         pca = PCA(n_components=n_comp)
         X = pca.fit_transform(X_raw)[:n_samples]
         y = y_raw[:n_samples]
@@ -276,10 +276,32 @@ def generate_dataset(
         data = load_digits()
         mask = (data.target == 0) | (data.target == 1)  # 0 vs 1 digits
         X_raw, y_raw = data.data[mask], data.target[mask]
-        n_comp = min(n_features, 4)
+        n_comp = min(n_features, 8)
         pca = PCA(n_components=n_comp)
         X = pca.fit_transform(X_raw)[:n_samples]
         y = y_raw[:n_samples]
+        explained_var = float(np.sum(pca.explained_variance_ratio_))
+        feature_names = [f"PC{i+1} ({round(float(var)*100, 1)}% var)" for i, var in enumerate(pca.explained_variance_ratio_)]
+    elif dataset_type == "digits_38":
+        data = load_digits()
+        mask = (data.target == 3) | (data.target == 8)
+        X_raw = data.data[mask]
+        y = np.where(data.target[mask] == 8, 1, 0)
+        n_comp = min(n_features, X_raw.shape[1], 8)
+        pca = PCA(n_components=n_comp)
+        X = pca.fit_transform(X_raw)[:n_samples]
+        y = y[:n_samples]
+        explained_var = float(np.sum(pca.explained_variance_ratio_))
+        feature_names = [f"PC{i+1} ({round(float(var)*100, 1)}% var)" for i, var in enumerate(pca.explained_variance_ratio_)]
+    elif dataset_type == "diabetes":
+        data = load_diabetes()
+        X_raw = data.data
+        median_y = float(np.median(data.target))
+        y = np.where(data.target >= median_y, 1, 0)
+        n_comp = min(n_features, X_raw.shape[1], 8)
+        pca = PCA(n_components=n_comp)
+        X = pca.fit_transform(X_raw)[:n_samples]
+        y = y[:n_samples]
         explained_var = float(np.sum(pca.explained_variance_ratio_))
         feature_names = [f"PC{i+1} ({round(float(var)*100, 1)}% var)" for i, var in enumerate(pca.explained_variance_ratio_)]
     else:

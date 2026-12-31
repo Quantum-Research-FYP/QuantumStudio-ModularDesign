@@ -1,16 +1,20 @@
-export type TabType = 
-  | 'datalab' 
+export type TabType =
+  | 'datalab'
   | 'encodinglab'
-  | 'modellab' 
+  | 'modellab'
   | 'ansatzdesigner'
-  | 'ansatzsearch' 
+  | 'ansatzsearch'
   | 'reuploading'
-  | 'barrenplateau' 
-  | 'hardwarelab' 
+  | 'barrenplateau'
+  | 'hardwarelab'
   | 'benchmark'
   | 'analysis'
   | 'experiments'
-  | 'reports';
+  | 'reports'
+  | 'tuninglab'
+  | 'workflowslab'
+  | 'modelregistry'
+  | 'platformops';
 
 export type WorkflowPillar = 'data' | 'circuit' | 'training' | 'evaluation';
 
@@ -56,6 +60,8 @@ export interface DatasetConfig {
   normalization: 'minmax' | 'minmax_1' | 'minmax_symmetric' | 'zscore' | 'norm2' | 'none';
   n_features: number;
   test_split?: number;
+  split_seed?: number;
+  stratify?: boolean;
   dim_reduction?: 'pca' | 'select' | 'none';
 }
 
@@ -86,7 +92,22 @@ export interface CSVParsedPreview {
   sample_rows: Record<string, any>[];
 }
 
+export interface SplitConfig {
+  test_split: number;
+  split_seed: number;
+  stratify: boolean;
+  train_indices: number[];
+  test_indices: number[];
+}
+
 export interface DatasetResponse {
+  dataset_version_id?: string;
+  dataset_id?: string;
+  name?: string;
+  version?: number;
+  data_hash?: string;
+  split_config?: SplitConfig;
+  preprocessing_config?: Record<string, any>;
   X: number[][];
   y: number[];
   train_X: number[][];
@@ -103,19 +124,46 @@ export interface DatasetResponse {
   class_distribution?: Record<string, number>;
 }
 
+export interface RegisteredDatasetVersion {
+  dataset_version_id: string;
+  dataset_id: string;
+  name: string;
+  version: number;
+  source_type: string;
+  data_hash: string;
+  n_samples: number;
+  n_features: number;
+  n_classes: number;
+  feature_names: string[];
+  class_labels: number[];
+  preprocessing_config: Record<string, any>;
+  split_config: SplitConfig;
+  parent_version_id?: string | null;
+  run_count: number;
+  created_at: number;
+  X?: number[][];
+  y?: number[];
+  X_train?: number[][];
+  y_train?: number[];
+  X_test?: number[][];
+  y_test?: number[];
+  summary_stats?: Record<string, DatasetStatistics>;
+  quantum_specs?: QuantumReadinessSpecs;
+}
+
 export interface EncodingConfig {
-  encoding_type: 
-    | 'angle' 
-    | 'angle_rx' 
-    | 'angle_rz' 
-    | 'amplitude' 
-    | 'dense' 
-    | 'basis' 
-    | 'phase' 
-    | 'zz_feature_map' 
-    | 'z_feature_map' 
-    | 'pauli_feature_map' 
-    | 'iqp' 
+  encoding_type:
+    | 'angle'
+    | 'angle_rx'
+    | 'angle_rz'
+    | 'amplitude'
+    | 'dense'
+    | 'basis'
+    | 'phase'
+    | 'zz_feature_map'
+    | 'z_feature_map'
+    | 'pauli_feature_map'
+    | 'iqp'
     | 'hamiltonian';
   reps: number;
   entanglement: 'linear' | 'full' | 'circular';
@@ -127,7 +175,7 @@ export interface QuantumStateVector {
 }
 
 export interface ModelConfig {
-  model_type: 'qke' | 'vqc' | 'qnn';
+  model_type: 'qke' | 'vqc' | 'qnn' | 'classical' | 'hybrid';
   ansatz: 'RealAmplitudes' | 'EfficientSU2' | 'TwoLocal' | 'PauliTwoLocal';
   feature_map: 'ZZFeatureMap' | 'ZFeatureMap' | 'PauliFeatureMap';
   reps: number;
@@ -135,6 +183,11 @@ export interface ModelConfig {
   optimizer: 'COBYLA' | 'SPSA' | 'ADAM';
   max_iter: number;
   learning_rate: number;
+  classical_estimator?: string;
+  hidden_dim?: number;
+  n_qubits?: number;
+  encoding?: string;
+  framework_adapter?: 'qiskit' | 'pennylane';
 }
 
 export interface TrainingProgress {
@@ -172,6 +225,8 @@ export interface BarrenPlateauPoint {
   qubits: number;
   variance: number;
   gradient_mean: number;
+  real_qiskit?: boolean;
+  note?: string | null;
 }
 
 export interface AnsatzCandidate {
@@ -197,8 +252,6 @@ export interface BenchmarkResult {
   n_parameters: number;
   advantage_score?: number;
 }
-
-// === NEW RESEARCH SUITE TYPES ===
 
 export interface EncodingCostItem {
   id: string;
@@ -260,13 +313,53 @@ export interface ReuploadingComparisonResponse {
   scientific_takeaway: string;
 }
 
+export interface LogEntry {
+  ts: string;
+  level: string;
+  message: string;
+}
+
+export interface ModelInspection {
+  model_family: string;
+  model_name: string;
+  framework: string;
+  classical_components?: Array<Record<string, any>> | null;
+  quantum_components?: {
+    layer_name?: string;
+    feature_map?: string;
+    ansatz?: string;
+    encoding?: string;
+    entanglement?: string;
+    framework_adapter?: string;
+    n_qubits?: number;
+    n_layers?: number;
+    reps?: number;
+    circuit_depth?: number;
+    gate_counts?: Record<string, number>;
+    total_gates?: number;
+    two_qubit_gates?: number;
+    circuit_qasm?: string;
+    circuit_ascii?: string;
+  } | null;
+  parameter_count?: number | null;
+  trainable_classical_params?: number;
+  trainable_quantum_params?: number;
+}
+
 export interface ExperimentEntity {
   id: string;
+  run_id?: string;
   name: string;
   research_question: string;
   hypothesis: string;
+  dataset_id?: string | null;
+  dataset_version_id?: string | null;
   dataset_name: string;
+  split_seed?: number | null;
+  model_family?: 'classical' | 'qml' | 'hybrid' | string;
   model_type: string;
+  model_name?: string;
+  framework?: string;
   n_qubits: number;
   depth: number;
   ansatz: string;
@@ -275,18 +368,116 @@ export interface ExperimentEntity {
   backend: string;
   shots: number;
   random_seed: number;
-  status: 'DRAFT' | 'CONFIGURED' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'ANALYZED' | 'PUBLISHED';
+  config?: Record<string, any>;
+  status: 'DRAFT' | 'CONFIGURED' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'ANALYZED' | 'PUBLISHED' | 'FAILED' | 'CANCELLED';
   created_at: number;
+  started_at?: number | null;
+  completed_at?: number | null;
+  training_history?: TrainingProgress[];
+  logs?: LogEntry[];
+  model_inspection?: ModelInspection | null;
+  manifest?: Record<string, any>;
+  rerun_of_run_id?: string | null;
+  execution_job_id?: string | null;
   metrics?: {
     train_accuracy: number;
     test_accuracy: number;
+    f1_score?: number;
+    precision?: number;
+    recall?: number;
     final_loss: number;
     gradient_variance: number;
     circuit_depth: number;
     total_gates: number;
     two_qubit_gates: number;
+    parameter_count?: number | null;
+    train_time_ms?: number;
     execution_time_ms: number;
   };
+}
+
+export interface LineageGraph {
+  run_id: string;
+  dataset_version_id?: string | null;
+  nodes: Array<{
+    id: string;
+    type: string;
+    label: string;
+    meta?: Record<string, any>;
+  }>;
+  edges: Array<{
+    from: string;
+    to: string;
+    relation: string;
+  }>;
+  reproduced_children: string[];
+}
+
+export interface QuantumBackendInfo {
+  backend_name: string;
+  provider: 'local_simulator' | 'ibm_quantum';
+  display_name: string;
+  max_qubits: number;
+  native_basis_gates: string[];
+  simulator: boolean;
+  status: string;
+  queue_depth: number;
+  noise_rate: number;
+}
+
+export interface CompatibilityReport {
+  compatible: boolean;
+  backend_name: string;
+  provider?: string;
+  native_basis_gates?: string[];
+  estimated_transpiled_depth?: number;
+  errors: string[];
+  warnings: string[];
+  checks: Array<{ check: string; passed: boolean; detail: string }>;
+  circuit_stats?: Record<string, any>;
+}
+
+export interface ExecutionJobRecord {
+  job_id: string;
+  run_id?: string | null;
+  provider: string;
+  backend_name: string;
+  circuit_qasm: string;
+  circuit_metadata: Record<string, any>;
+  compatibility: CompatibilityReport;
+  shots: number;
+  status: 'QUEUED' | 'VALIDATING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  provider_job_id?: string | null;
+  logs: LogEntry[];
+  result?: {
+    counts: Record<string, number>;
+    probabilities: Record<string, number>;
+    shots: number;
+    n_qubits: number;
+    depth: number;
+    backend_used: string;
+    execution_time_ms: number;
+  } | null;
+  error_code?: string | null;
+  error_message?: string | null;
+  cancel_requested: boolean;
+  created_at: number;
+  updated_at: number;
+  started_at?: number | null;
+  completed_at?: number | null;
+  cancelled_at?: number | null;
+}
+
+export interface CredentialsStatus {
+  provider: string;
+  configured: boolean;
+  masked_token?: string;
+  channel?: string;
+  instance?: string | null;
+  mode?: string;
+  validated?: boolean;
+  validation_message?: string;
+  updated_at?: number;
 }
 
 export interface MultiLevelExplanation {
@@ -319,3 +510,181 @@ export interface AcademicReport {
   full_markdown: string;
 }
 
+// === STAGE 5: QUANTUM-AWARE TUNING ===
+export interface TuningTrial {
+  trial_id: string;
+  study_id: string;
+  trial_number: number;
+  params: Record<string, any>;
+  val_accuracy: number;
+  circuit_depth: number;
+  shots: number;
+  execution_time_ms: number;
+  two_qubit_gates: number;
+  is_pareto: boolean;
+  screened_for_hardware: boolean;
+  run_id?: string | null;
+  status: string;
+  created_at: number;
+}
+
+export interface TuningStudy {
+  study_id: string;
+  name: string;
+  dataset_version_id: string;
+  search_space: Record<string, any[]>;
+  objectives: string[];
+  budget: Record<string, any>;
+  sampler: string;
+  status: string;
+  pareto_trial_ids: string[];
+  best_screened_trial_id?: string | null;
+  trials: TuningTrial[];
+  created_at: number;
+  completed_at?: number | null;
+  is_legacy?: boolean;
+  n_trials?: number;
+}
+
+// === STAGE 6: WORKFLOW AUTOMATION ===
+export interface WorkflowStepDef {
+  step_id: string;
+  name: string;
+  step_type: 'preprocess' | 'classical_baseline' | 'qml_train' | 'hybrid_train' | 'tune' | 'evaluate';
+  depends_on: string[];
+  config: Record<string, any>;
+}
+
+export interface WorkflowDef {
+  workflow_id: string;
+  name: string;
+  description: string;
+  steps: WorkflowStepDef[];
+  created_at: number;
+  updated_at: number;
+}
+
+export interface WorkflowStepState {
+  step_id: string;
+  name: string;
+  step_type: string;
+  depends_on: string[];
+  status: string;
+  cache_hit: boolean;
+  cache_key?: string;
+  run_id?: string | null;
+  output?: Record<string, any>;
+  error?: string;
+  duration_ms: number;
+}
+
+export interface WorkflowRunRecord {
+  wf_run_id: string;
+  workflow_id: string;
+  workflow_name: string;
+  dataset_version_id?: string | null;
+  config_overrides: Record<string, any>;
+  status: string;
+  step_states: Record<string, WorkflowStepState>;
+  created_at: number;
+  completed_at?: number | null;
+}
+
+// === STAGE 7: MODEL REGISTRY & INFERENCE ===
+export interface RegisteredModelVersion {
+  model_version_id: string;
+  model_id: string;
+  model_name: string;
+  version: number;
+  stage: 'staging' | 'production' | 'archived';
+  model_family: string;
+  framework: string;
+  run_id: string;
+  dataset_version_id?: string | null;
+  manifest_hash?: string | null;
+  metrics: Record<string, any>;
+  inspection: ModelInspection;
+  input_schema?: {
+    n_features?: number;
+    feature_names?: string[];
+  };
+  description?: string;
+  created_at: number;
+}
+
+export interface InferenceLogRecord {
+  inference_id: string;
+  model_version_id: string;
+  model_name: string;
+  version: number;
+  execution_mode: 'sync_local' | 'async_quantum';
+  execution_job_id?: string | null;
+  batch_size: number;
+  inputs?: number[][];
+  latency_ms: number;
+  status: string;
+  predictions: number[];
+  probabilities: number[][];
+  error_message?: string | null;
+  quantum_job?: ExecutionJobRecord;
+  created_at: number;
+}
+
+// === STAGE 8: TEAM & PLATFORM OPERATIONS ===
+export interface PlatformOpsOverview {
+  health: {
+    status: string;
+    db_latency_ms: number;
+    worker_alive: boolean;
+    active_jobs: number;
+    failed_jobs_recent: number;
+    storage: {
+      storage_engine: string;
+      db_name?: string;
+      db_path?: string;
+      journal_mode?: string;
+      size_bytes?: number;
+      size_mb: number;
+      table_counts: Record<string, number>;
+      migrations: Array<{ migration_id: string; description: string; applied_at: number }>;
+    };
+    frameworks: Record<string, boolean>;
+  };
+  users: Array<{ user_id: string; email: string; display_name: string; global_role: string; created_at: number }>;
+  projects: Array<{
+    project_id: string;
+    name: string;
+    description: string;
+    max_runs: number;
+    max_shots: number;
+    max_concurrent_jobs: number;
+    max_storage_mb: number;
+    members: Array<{ user_id: string; role: string; email?: string; display_name?: string }>;
+    usage?: { runs_used: number; shots_used: number; active_jobs: number; storage_mb: number };
+  }>;
+  audit_logs: Array<{
+    audit_id: string;
+    actor_user_id?: string;
+    project_id?: string | null;
+    action: string;
+    entity_type?: string;
+    entity_id?: string;
+    detail?: Record<string, any>;
+    created_at: number;
+  }>;
+  backups: Array<{
+    backup_id: string;
+    label: string;
+    checksum?: string | null;
+    size_bytes: number;
+    table_counts?: Record<string, number>;
+    created_by: string;
+    created_at: number;
+  }>;
+  deployment_modes: Array<{
+    mode: string;
+    services: string;
+    storage: string;
+    command: string;
+  }>;
+}

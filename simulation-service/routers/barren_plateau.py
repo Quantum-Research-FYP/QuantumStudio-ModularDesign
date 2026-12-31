@@ -83,6 +83,8 @@ async def api_qubit_sweep(req: QubitSweepRequest):
                 "qubits": n_q,
                 "variance": r["overall_variance"],
                 "gradient_mean": r.get("gradient_means", [0.0])[0] if r.get("gradient_means") else 0.0,
+                "real_qiskit": r["real_qiskit"],
+                "note": r.get("note"),
             })
         return {"results": results}
     except Exception as e:

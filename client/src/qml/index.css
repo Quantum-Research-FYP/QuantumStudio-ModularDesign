@@ -71,9 +71,6 @@
 
 /* Header & Navigation System */
 .header-wrapper {
-  position: sticky;
-  top: 0;
-  z-index: 100;
   background: var(--color-surface);
   backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--color-border);
@@ -420,10 +417,12 @@
 /* Main Content Area */
 .main-content {
   flex: 1;
-  padding: 2rem;
+  padding: 1.5rem 2rem;
   max-width: 1600px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 /* Panels */
@@ -432,6 +431,8 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: 1.5rem;
+  min-width: 0;
+  box-sizing: border-box;
   box-shadow: var(--shadow-sm);
   transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -445,6 +446,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   margin-bottom: 1.25rem;
   padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--color-border);
@@ -744,19 +747,27 @@
 
 .qml-scope th {
   color: var(--color-text-secondary);
-  font-size: 0.75rem;
+  background: var(--color-surface-soft);
+  font-size: 0.74rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  border-bottom: 1px solid var(--color-border);
-  padding: 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border-strong);
+  padding: 0.75rem 0.9rem;
 }
 
 .qml-scope td {
-  padding: 0.75rem;
+  padding: 0.75rem 0.9rem;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-primary);
   font-size: 0.85rem;
+  vertical-align: middle;
+}
+
+.qml-scope table tbody tr {
+  transition: background-color 0.15s ease;
 }
 
 .qml-scope table tbody tr:hover {
@@ -833,7 +844,7 @@
    ========================================================================== */
 .toast-container {
   position: fixed;
-  top: 1.25rem;
+  bottom: 1.25rem;
   right: 1.25rem;
   z-index: 9999;
   display: flex;
@@ -850,10 +861,10 @@
   gap: 0.75rem;
   padding: 0.85rem 1rem;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--color-overlay);
   backdrop-filter: blur(16px);
-  border: 1px solid var(--color-border);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-lg);
   animation: toastSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   transition: all 0.2s ease;
 }

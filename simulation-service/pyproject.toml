@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qml-studio-sdk"
+version = "1.0.0"
+description = "Python SDK for QML Experiment Studio: datasets, reproducibility, hybrid PyTorch/QML models, and async quantum execution."
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.24",
+    "scikit-learn>=1.3",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.0"]
+qiskit = ["qiskit>=1.0", "qiskit-aer>=0.14"]
+tuning = ["optuna>=3.6"]
+
+[tool.setuptools.packages.find]
+include = ["qml_studio*", "storage*", "engines*"]

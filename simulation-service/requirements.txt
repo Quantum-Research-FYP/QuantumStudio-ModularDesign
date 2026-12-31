@@ -89,6 +89,7 @@ pycryptodome==3.11.0
 pydantic==2.13.4
 pydantic_core==2.46.4
 PyJWT==2.13.0
+pymongo==4.20.3
 pyparsing==3.3.2
 pyspnego==0.12.2
 python-constraint==1.4.0
@@ -123,6 +124,7 @@ sympy==1.14.0
 texttable==1.7.0
 threadpoolctl==3.6.0
 toml==0.10.2
+torch==2.13.0
 tqdm==4.70.0
 typedunits==0.0.2
 typing-inspection==0.4.4

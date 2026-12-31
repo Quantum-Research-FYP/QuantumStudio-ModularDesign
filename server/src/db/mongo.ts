@@ -18,6 +18,9 @@ function maskUri(uri: string): string {
 let client: MongoClient | null = null;
 let db: Db | null = null;
 
+let memoryServer: { stop: () => Promise<boolean>; getUri: () => string } | null = null;
+
+
 /**
  * Connects to the MongoDB instance explicitly configured in MONGODB_URI.
  */
