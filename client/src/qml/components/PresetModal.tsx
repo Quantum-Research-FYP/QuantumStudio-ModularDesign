@@ -1,9 +1,6 @@
 import React from 'react';
-import { ResearchPreset, TabType, DatasetConfig } from '../types';
-import { 
-  Zap, X, Cpu, Layers, TrendingDown, Server, Award, 
-  ArrowRight, Sparkles, CheckCircle2 
-} from 'lucide-react';
+import { ResearchPreset } from '../types';
+import { Zap, X, ArrowRight, Sparkles } from 'lucide-react';
 
 interface PresetModalProps {
   isOpen: boolean;
@@ -74,10 +71,10 @@ export const RESEARCH_PRESETS: ResearchPreset[] = [
   {
     id: 'preset-barren-plateau',
     title: 'Trainability & Barren Plateau Sweep',
-    badge: 'Theoretical Analysis',
+    badge: 'Trainability Analysis',
     pillColor: 'var(--color-danger)',
-    category: 'Quantum Expressibility',
-    description: 'Observe exponential gradient variance decay Var[∂⟨H⟩] ∝ 1/2ⁿ as qubit count and Haar-random ansatz depth increase.',
+    category: 'Trainability',
+    description: 'Explore gradient variance from 2–8 qubits. With Qiskit, the server samples random parameters for its fixed two-repetition EfficientSU2 ansatz and single-qubit Z cost; otherwise, it returns marked approximate fallback estimates. This is not a Haar-random or depth sweep.',
     targetTab: 'barrenplateau',
     datasetConfig: {
       dataset_type: 'blobs',
@@ -87,10 +84,10 @@ export const RESEARCH_PRESETS: ResearchPreset[] = [
       n_features: 2
     },
     specs: {
-      qubits: 4,
-      encoding: 'Haar Unitary',
-      ansatz: 'TwoLocal Random Circuit',
-      hardware: 'Gradient Variance Probe'
+      qubits: 8,
+      encoding: 'Parameter sampling',
+      ansatz: 'EfficientSU2 (2 reps)',
+      hardware: 'Qiskit / fallback'
     }
   },
   {
@@ -218,7 +215,10 @@ export const PresetModal: React.FC<PresetModalProps> = ({ isOpen, onClose, onApp
               <p className="preset-item-desc">{preset.description}</p>
 
               <div className="preset-specs-pills">
-                <span className="spec-pill"><strong>{preset.specs.qubits}</strong> Qubits</span>
+                <span className="spec-pill">
+                  <strong>{preset.id === 'preset-barren-plateau' ? `2–${preset.specs.qubits}` : preset.specs.qubits}</strong>
+                  {preset.id === 'preset-barren-plateau' ? ' Qubit range' : ' Qubits'}
+                </span>
                 <span className="spec-pill">{preset.specs.encoding}</span>
                 <span className="spec-pill">{preset.specs.hardware}</span>
               </div>

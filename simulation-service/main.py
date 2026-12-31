@@ -25,9 +25,10 @@ import hashlib
 import builtins as _builtins_module
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from storage.studio_store import set_current_user_id, _current_user_id
 
 try:
     import qiskit_aer
@@ -35,6 +36,15 @@ except ImportError:
     pass
 
 app = FastAPI(title="Quantum Simulation Service", version="1.1.0")
+
+
+@app.middleware("http")
+async def _user_context_middleware(request: Request, call_next):
+    token = set_current_user_id(request.headers.get("x-user-id"))
+    try:
+        return await call_next(request)
+    finally:
+        _current_user_id.reset(token)
 
 # ---------------------------------------------------------------------------
 # Concurrency limiter — prevents race conditions when multiple users run
@@ -100,7 +110,9 @@ try:
     from routers import (
         data_lab, model_lab, hardware_lab, analysis,
         barren_plateau, ansatz_search, benchmark,
-        encoding_lab, data_reuploading, experiments as qml_experiments, reports
+        encoding_lab, data_reuploading, experiments as qml_experiments, reports,
+        datasets_registry, hybrid_lab, quantum_execution,
+        tuning_lab, workflows_lab, model_registry, platform_ops,
     )
 
     # Direct routes for backward-compatibility with standalone QML calls
@@ -114,6 +126,13 @@ try:
     app.include_router(encoding_lab.router, prefix="/api/encoding", tags=["QML Encoding Laboratory"])
     app.include_router(data_reuploading.router, prefix="/api/reuploading", tags=["QML Data Re-Uploading"])
     app.include_router(reports.router, prefix="/api/reports", tags=["QML Reports & Explainability"])
+    app.include_router(datasets_registry.router, prefix="/api/datasets", tags=["QML Dataset Registry"])
+    app.include_router(hybrid_lab.router, prefix="/api/hybrid", tags=["QML Hybrid Model SDK"])
+    app.include_router(quantum_execution.router, prefix="/api/execution", tags=["QML Quantum Execution Service"])
+    app.include_router(tuning_lab.router, prefix="/api/tuning", tags=["QML Quantum-Aware Tuning"])
+    app.include_router(workflows_lab.router, prefix="/api/workflows", tags=["QML Workflow Automation"])
+    app.include_router(model_registry.router, prefix="/api/registry", tags=["QML Model Registry & Inference"])
+    app.include_router(platform_ops.router, prefix="/api/ops", tags=["QML Team & Platform Ops"])
 
     # Namespaced /api/qml/* routes for unified platform gateway
     app.include_router(data_lab.router, prefix="/api/qml/data", tags=["QML Data Laboratory (Namespaced)"])
@@ -127,6 +146,19 @@ try:
     app.include_router(data_reuploading.router, prefix="/api/qml/reuploading", tags=["QML Data Re-Uploading (Namespaced)"])
     app.include_router(qml_experiments.router, prefix="/api/qml/experiments", tags=["QML Experiment Manager"])
     app.include_router(reports.router, prefix="/api/qml/reports", tags=["QML Reports (Namespaced)"])
+    app.include_router(datasets_registry.router, prefix="/api/qml/datasets", tags=["QML Dataset Registry (Namespaced)"])
+    app.include_router(hybrid_lab.router, prefix="/api/qml/hybrid", tags=["QML Hybrid Model SDK (Namespaced)"])
+    app.include_router(quantum_execution.router, prefix="/api/qml/execution", tags=["QML Quantum Execution Service (Namespaced)"])
+    app.include_router(tuning_lab.router, prefix="/api/qml/tuning", tags=["QML Quantum-Aware Tuning (Namespaced)"])
+    app.include_router(workflows_lab.router, prefix="/api/qml/workflows", tags=["QML Workflow Automation (Namespaced)"])
+    app.include_router(model_registry.router, prefix="/api/qml/registry", tags=["QML Model Registry & Inference (Namespaced)"])
+    app.include_router(platform_ops.router, prefix="/api/qml/ops", tags=["QML Team & Platform Ops (Namespaced)"])
+
+    from qml_studio.execution import get_execution_service
+
+    @app.on_event("startup")
+    async def _start_quantum_worker() -> None:
+        get_execution_service()
 except Exception as _e:
     print(f"[warning] Could not load QML routers: {_e}")
 

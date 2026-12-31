@@ -1,7 +1,8 @@
-import { 
-  DatasetConfig, 
-  DatasetResponse, 
-  EncodingConfig, 
+import {
+  DatasetConfig,
+  DatasetResponse,
+  RegisteredDatasetVersion,
+  EncodingConfig,
   QuantumStateVector,
   ModelConfig,
   TrainingProgress,
@@ -14,8 +15,21 @@ import {
   EncodingCostResponse,
   ReuploadingComparisonResponse,
   ExperimentEntity,
+  LineageGraph,
+  ModelInspection,
+  QuantumBackendInfo,
+  CompatibilityReport,
+  ExecutionJobRecord,
+  CredentialsStatus,
   MultiLevelExplanation,
-  AcademicReport
+  AcademicReport,
+  TuningStudy,
+  WorkflowDef,
+  WorkflowStepDef,
+  WorkflowRunRecord,
+  RegisteredModelVersion,
+  InferenceLogRecord,
+  PlatformOpsOverview
 } from '../types';
 
 const BASE_URL = '/api/qml';
@@ -46,7 +60,7 @@ export const api = {
           n_classes: 2,
           test_split: config.test_split ?? 0.3,
           normalization: config.normalization || 'minmax',
-          random_seed: 42
+          random_seed: config.split_seed ?? 42
         })
       });
       if (res.ok) {
@@ -295,28 +309,48 @@ export const api = {
 
   // Barren Plateau Analyzer: Qubit Sweep
   async analyzeBarrenPlateau(maxQubits: number = 8, samples: number = 40): Promise<BarrenPlateauPoint[]> {
-    try {
-      const res = await fetch(`${BASE_URL}/barren-plateau/qubit-sweep`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ min_qubits: 2, max_qubits: maxQubits, n_samples: samples })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.results && Array.isArray(data.results)) return data.results;
-      }
-    } catch (e) {
-      console.warn('Barren plateau API fallback', e);
+    const res = await fetch(`${BASE_URL}/barren-plateau/qubit-sweep`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ min_qubits: 2, max_qubits: maxQubits, n_samples: samples })
+    });
+
+    if (!res.ok) {
+      const errorBody = await res.json().catch(() => null);
+      const detail = errorBody && typeof errorBody === 'object' && 'detail' in errorBody
+        ? errorBody.detail
+        : null;
+      throw new Error(typeof detail === 'string' ? detail : `Barren plateau sweep failed (${res.status}).`);
     }
-    // Theoretical exponential decay Var[∂C] ~ 2^(-n)
-    const points: BarrenPlateauPoint[] = [];
-    for (let q = 2; q <= maxQubits; q++) {
-      const variance = Math.pow(2, -q) * (0.9 + Math.random() * 0.2);
-      points.push({
-        qubits: q,
-        variance: Number(variance.toFixed(6)),
-        gradient_mean: Number((0.002 * (Math.random() - 0.5)).toFixed(6))
-      });
+
+    let data: unknown;
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error('The barren plateau service returned invalid JSON.');
+    }
+
+    if (typeof data !== 'object' || data === null || !('results' in data) || !Array.isArray(data.results)) {
+      throw new Error('The barren plateau service returned an invalid result format.');
+    }
+
+    const points = data.results.filter((point): point is BarrenPlateauPoint =>
+      typeof point === 'object' &&
+      point !== null &&
+      'qubits' in point &&
+      typeof point.qubits === 'number' &&
+      Number.isFinite(point.qubits) &&
+      'variance' in point &&
+      typeof point.variance === 'number' &&
+      Number.isFinite(point.variance) &&
+      'gradient_mean' in point &&
+      typeof point.gradient_mean === 'number' &&
+      Number.isFinite(point.gradient_mean) &&
+      (!('real_qiskit' in point) || typeof point.real_qiskit === 'boolean') &&
+      (!('note' in point) || typeof point.note === 'string' || point.note === null)
+    );
+    if (points.length !== data.results.length || points.length === 0) {
+      throw new Error('The barren plateau service returned incomplete results.');
     }
     return points;
   },
@@ -503,52 +537,15 @@ export const api = {
 
   // Experiment Manager
   async listExperiments(): Promise<ExperimentEntity[]> {
-    try {
-      const res = await fetch(`${BASE_URL}/experiments/list`);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('List experiments fallback', e);
+    const res = await fetch(`${BASE_URL}/experiments/list`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const message = typeof err?.detail === 'string' ? err.detail : `Could not load saved runs (HTTP ${res.status}).`;
+      throw new Error(message);
     }
-    return [
-      {
-        id: 'exp-qml-001',
-        name: 'Depth vs Trainability in Iris VQC',
-        research_question: 'How does VQC circuit depth affect classification accuracy and gradient variance?',
-        hypothesis: 'Shallower circuits (depth 2) avoid barren plateaus while achieving >90% test accuracy.',
-        dataset_name: 'iris',
-        model_type: 'VQC',
-        n_qubits: 2,
-        depth: 2,
-        ansatz: 'EfficientSU2',
-        encoding: 'angle',
-        optimizer: 'COBYLA',
-        backend: 'aer_simulator',
-        shots: 1024,
-        random_seed: 42,
-        status: 'COMPLETED',
-        created_at: Date.now() / 1000 - 3600,
-        metrics: { train_accuracy: 94.6, test_accuracy: 92.1, final_loss: 0.164, gradient_variance: 0.042, circuit_depth: 14, total_gates: 28, two_qubit_gates: 4, execution_time_ms: 340 }
-      },
-      {
-        id: 'exp-qml-002',
-        name: 'Quantum Kernel Alignment on Moons',
-        research_question: 'Does ZZFeatureMap quantum kernel outperform classical RBF SVM on non-linear data?',
-        hypothesis: 'Second-order phase interference in ZZ feature maps constructs higher separability margins.',
-        dataset_name: 'moons',
-        model_type: 'Quantum Kernel (QSVC)',
-        n_qubits: 2,
-        depth: 2,
-        ansatz: 'ZZFeatureMap',
-        encoding: 'zz_feature_map',
-        optimizer: 'None',
-        backend: 'aer_simulator',
-        shots: 2048,
-        random_seed: 1337,
-        status: 'COMPLETED',
-        created_at: Date.now() / 1000 - 1800,
-        metrics: { train_accuracy: 97.2, test_accuracy: 94.5, final_loss: 0.120, gradient_variance: 0.055, circuit_depth: 18, total_gates: 36, two_qubit_gates: 8, execution_time_ms: 480 }
-      }
-    ];
+    const runs = await res.json();
+    if (!Array.isArray(runs)) throw new Error('The saved-runs service returned an invalid response.');
+    return runs;
   },
 
   async createExperiment(exp: Partial<ExperimentEntity>): Promise<ExperimentEntity> {
@@ -696,6 +693,589 @@ export const api = {
       ],
       full_markdown: '# QML Research Report\n\nAbstract and findings.'
     };
+  },
+
+  // === STAGE 1 & 2: DATASET REGISTRY & VERSIONS ===
+  async listDatasetVersions(name?: string): Promise<RegisteredDatasetVersion[]> {
+    const q = name ? `?name=${encodeURIComponent(name)}` : '';
+    const res = await fetch(`${BASE_URL}/datasets/list${q}`);
+    if (!res.ok) throw new Error('Failed to load dataset registry');
+    return await res.json();
+  },
+
+  async registerDataset(payload: {
+    name: string;
+    source_type?: string;
+    X?: number[][];
+    y?: number[];
+    dataset_type?: string;
+    n_samples?: number;
+    noise?: number;
+    n_features?: number;
+    normalization?: string;
+    test_split?: number;
+    split_seed?: number;
+    stratify?: boolean;
+    feature_names?: string[];
+  }): Promise<RegisteredDatasetVersion & DatasetResponse> {
+    const res = await fetch(`${BASE_URL}/datasets/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to register dataset' }));
+      throw new Error(err.detail || 'Failed to register dataset');
+    }
+    return await res.json();
+  },
+
+  async getDatasetVersion(datasetVersionId: string): Promise<RegisteredDatasetVersion & DatasetResponse> {
+    const res = await fetch(`${BASE_URL}/datasets/${encodeURIComponent(datasetVersionId)}`);
+    if (!res.ok) throw new Error('Failed to load dataset version');
+    return await res.json();
+  },
+
+  async repreprocessDataset(
+    datasetVersionId: string,
+    payload: { normalization: string; test_split?: number; split_seed?: number }
+  ): Promise<RegisteredDatasetVersion & DatasetResponse> {
+    const res = await fetch(`${BASE_URL}/datasets/${encodeURIComponent(datasetVersionId)}/repreprocess`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to repreprocess dataset' }));
+      throw new Error(err.detail || 'Failed to repreprocess dataset');
+    }
+    return await res.json();
+  },
+
+  // === STAGE 1, 2 & 3: RUN EXECUTION, COMPARISON, MANIFEST & LINEAGE ===
+  async executeRun(payload: {
+    dataset_version_id?: string;
+    X_train?: number[][];
+    y_train?: number[];
+    X_test?: number[][];
+    y_test?: number[];
+    dataset_name?: string;
+    model_family: 'classical' | 'qml' | 'hybrid';
+    model_key: string;
+    run_name?: string;
+    config?: Record<string, any>;
+  }): Promise<ExperimentEntity> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to execute run' }));
+      throw new Error(err.detail || 'Failed to execute run');
+    }
+    return await res.json();
+  },
+
+  async runCompareSuite(payload: {
+    dataset_version_id?: string;
+    X_train?: number[][];
+    y_train?: number[];
+    X_test?: number[][];
+    y_test?: number[];
+    dataset_name?: string;
+    classical_models?: string[];
+    qml_models?: string[];
+    include_hybrid?: boolean;
+    n_qubits?: number;
+    reps?: number;
+    ansatz?: string;
+    feature_map?: string;
+    random_seed?: number;
+  }): Promise<{ dataset_version_id: string; split_seed: number; runs: ExperimentEntity[] }> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/compare-suite`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Comparison suite failed' }));
+      throw new Error(err.detail || 'Comparison suite failed');
+    }
+    return await res.json();
+  },
+
+  async getRunDetail(runId: string): Promise<ExperimentEntity> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/${encodeURIComponent(runId)}`);
+    if (!res.ok) throw new Error('Run not found');
+    return await res.json();
+  },
+
+  async compareRuns(runIds: string[]): Promise<{ runs: ExperimentEntity[]; same_dataset_split: boolean; best_run_id: string | null }> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/compare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run_ids: runIds })
+    });
+    if (!res.ok) throw new Error('Failed to compare runs');
+    return await res.json();
+  },
+
+  async getRunManifest(runId: string): Promise<Record<string, any>> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/${encodeURIComponent(runId)}/manifest`);
+    if (!res.ok) throw new Error('Failed to fetch run manifest');
+    return await res.json();
+  },
+
+  async getRunLineage(runId: string): Promise<LineageGraph> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/${encodeURIComponent(runId)}/lineage`);
+    if (!res.ok) throw new Error('Failed to fetch run lineage');
+    return await res.json();
+  },
+
+  async rerunFromSavedConfig(runId: string, overrides?: Record<string, any>): Promise<ExperimentEntity> {
+    const res = await fetch(`${BASE_URL}/experiments/runs/${encodeURIComponent(runId)}/rerun`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ overrides: overrides || {} })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to reproduce run' }));
+      throw new Error(err.detail || 'Failed to reproduce run');
+    }
+    return await res.json();
+  },
+
+  // === STAGE 3: CLASSICAL & HYBRID MODEL SDK ===
+  async getFrameworks(): Promise<{ frameworks: Record<string, boolean>; classical_presets: { id: string; label: string }[] }> {
+    try {
+      const res = await fetch(`${BASE_URL}/hybrid/frameworks`);
+      if (res.ok) return await res.json();
+    } catch {
+      // Fallback below
+    }
+    return {
+      frameworks: { scikit_learn: true, pytorch: false, qiskit: false, pennylane: false, builtin_statevector_sim: true },
+      classical_presets: [
+        { id: 'svm_rbf', label: 'SVC (RBF Kernel)' },
+        { id: 'random_forest', label: 'Random Forest (100 trees)' },
+        { id: 'logistic_regression', label: 'Logistic Regression' },
+        { id: 'gradient_boosting', label: 'Gradient Boosting' },
+        { id: 'mlp', label: 'Classical MLP (64, 32)' },
+        { id: 'knn', label: 'K-Nearest Neighbors (k=5)' }
+      ]
+    };
+  },
+
+  async inspectModelArchitecture(payload: {
+    model_family: 'classical' | 'qml' | 'hybrid';
+    model_key: string;
+    input_dim?: number;
+    hidden_dim?: number;
+    n_qubits?: number;
+    n_layers?: number;
+    encoding?: string;
+    ansatz?: string;
+    entanglement?: string;
+    feature_map?: string;
+    framework_adapter?: string;
+  }): Promise<ModelInspection> {
+    const res = await fetch(`${BASE_URL}/hybrid/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('Failed to inspect model architecture');
+    return await res.json();
+  },
+
+  async trainHybridModel(payload: {
+    dataset_version_id?: string;
+    X_train?: number[][];
+    y_train?: number[];
+    X_test?: number[][];
+    y_test?: number[];
+    dataset_name?: string;
+    n_qubits: number;
+    n_layers: number;
+    hidden_dim: number;
+    encoding: string;
+    ansatz: string;
+    entanglement: string;
+    framework_adapter: string;
+    epochs: number;
+    learning_rate: number;
+    random_seed?: number;
+    run_name?: string;
+  }): Promise<ExperimentEntity> {
+    const res = await fetch(`${BASE_URL}/hybrid/train`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Hybrid training failed' }));
+      throw new Error(err.detail || 'Hybrid training failed');
+    }
+    return await res.json();
+  },
+
+  // === STAGE 4: QUANTUM EXECUTION SERVICE ===
+  async listExecutionBackends(provider?: string): Promise<{ backends: QuantumBackendInfo[]; ibm_credentials_configured: boolean }> {
+    const q = provider ? `?provider=${encodeURIComponent(provider)}` : '';
+    const res = await fetch(`${BASE_URL}/execution/backends${q}`);
+    if (!res.ok) throw new Error('Failed to load execution backends');
+    return await res.json();
+  },
+
+  async checkCircuitCompatibility(circuit_qasm: string, backend_name: string, shots: number = 1024): Promise<CompatibilityReport> {
+    const res = await fetch(`${BASE_URL}/execution/compatibility-check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ circuit_qasm, backend_name, shots })
+    });
+    if (!res.ok) throw new Error('Compatibility check request failed');
+    return await res.json();
+  },
+
+  async submitExecutionJob(payload: {
+    circuit_qasm: string;
+    provider: string;
+    backend_name: string;
+    shots: number;
+    run_id?: string;
+  }): Promise<ExecutionJobRecord> {
+    const res = await fetch(`${BASE_URL}/execution/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to submit quantum job' }));
+      throw new Error(err.detail || 'Failed to submit quantum job');
+    }
+    return await res.json();
+  },
+
+  async listExecutionJobs(limit: number = 50): Promise<ExecutionJobRecord[]> {
+    const res = await fetch(`${BASE_URL}/execution/jobs?limit=${limit}`);
+    if (!res.ok) throw new Error('Failed to load execution jobs');
+    const data = await res.json();
+    return data.jobs || [];
+  },
+
+  async getExecutionJob(jobId: string): Promise<ExecutionJobRecord> {
+    const res = await fetch(`${BASE_URL}/execution/jobs/${encodeURIComponent(jobId)}`);
+    if (!res.ok) throw new Error('Execution job not found');
+    return await res.json();
+  },
+
+  async cancelExecutionJob(jobId: string): Promise<ExecutionJobRecord> {
+    const res = await fetch(`${BASE_URL}/execution/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (!res.ok) throw new Error('Failed to cancel quantum job');
+    return await res.json();
+  },
+
+  async getCredentialsStatus(provider: string = 'ibm_quantum'): Promise<CredentialsStatus> {
+    const res = await fetch(`${BASE_URL}/execution/credentials?provider=${encodeURIComponent(provider)}`);
+    if (!res.ok) return { provider, configured: false };
+    return await res.json();
+  },
+
+  async saveCredentials(payload: {
+    provider: string;
+    token: string;
+    channel: string;
+    instance?: string;
+  }): Promise<CredentialsStatus> {
+    const res = await fetch(`${BASE_URL}/execution/credentials`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to validate credentials' }));
+      throw new Error(err.detail || 'Failed to validate credentials');
+    }
+    return await res.json();
+  },
+
+  async deleteCredentials(provider: string = 'ibm_quantum'): Promise<void> {
+    await fetch(`${BASE_URL}/execution/credentials/${encodeURIComponent(provider)}`, {
+      method: 'DELETE'
+    });
+  },
+
+  // === STAGE 5: QUANTUM-AWARE TUNING ===
+  async listTuningStudies(): Promise<TuningStudy[]> {
+    const res = await fetch(`${BASE_URL}/tuning/studies`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Could not load tuning studies' }));
+      throw new Error(err.detail || 'Could not load tuning studies');
+    }
+    const studies: unknown = await res.json();
+    if (!Array.isArray(studies)) throw new Error('The tuning studies response was invalid');
+    return studies as TuningStudy[];
+  },
+
+  async runTuningStudy(payload: {
+    dataset_version_id?: string;
+    X_train?: number[][];
+    y_train?: number[];
+    X_test?: number[][];
+    y_test?: number[];
+    dataset_name?: string;
+    name?: string;
+    search_space?: Record<string, any[]>;
+    max_trials?: number;
+    max_time_s?: number;
+    max_total_shots?: number;
+    cost_objective?: string;
+    seed?: number;
+  }): Promise<TuningStudy> {
+    const res = await fetch(`${BASE_URL}/tuning/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Tuning search failed' }));
+      throw new Error(err.detail || 'Tuning search failed');
+    }
+    return await res.json();
+  },
+
+  async promoteScreenedTrial(studyId: string, trialId: string): Promise<{ study_id: string; trial_id: string; run: ExperimentEntity }> {
+    const res = await fetch(`${BASE_URL}/tuning/studies/${encodeURIComponent(studyId)}/promote-trial/${encodeURIComponent(trialId)}`, {
+      method: 'POST'
+    });
+    if (!res.ok) throw new Error('Failed to promote screened trial');
+    return await res.json();
+  },
+
+  // === STAGE 6: WORKFLOW AUTOMATION ===
+  async listWorkflows(): Promise<WorkflowDef[]> {
+    const res = await fetch(`${BASE_URL}/workflows/list`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to load workflows' }));
+      throw new Error(err.detail || 'Failed to load workflows');
+    }
+    return await res.json();
+  },
+
+  async saveWorkflow(payload: {
+    workflow_id?: string;
+    name: string;
+    description?: string;
+    steps: WorkflowStepDef[];
+  }): Promise<WorkflowDef> {
+    const res = await fetch(`${BASE_URL}/workflows/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('Failed to save workflow');
+    return await res.json();
+  },
+
+  async runWorkflow(
+    workflowId: string,
+    payload: { dataset_version_id?: string; config_overrides?: Record<string, any>; use_cache?: boolean }
+  ): Promise<WorkflowRunRecord> {
+    const res = await fetch(`${BASE_URL}/workflows/${encodeURIComponent(workflowId)}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Workflow run failed' }));
+      throw new Error(err.detail || 'Workflow run failed');
+    }
+    return await res.json();
+  },
+
+  async listWorkflowRuns(workflowId?: string): Promise<WorkflowRunRecord[]> {
+    const q = workflowId ? `?workflow_id=${encodeURIComponent(workflowId)}` : '';
+    const res = await fetch(`${BASE_URL}/workflows/runs${q}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to load workflow runs' }));
+      throw new Error(err.detail || 'Failed to load workflow runs');
+    }
+    return await res.json();
+  },
+
+  async rerunWorkflowRun(
+    wfRunId: string,
+    payload: { dataset_version_id?: string; config_overrides?: Record<string, any>; use_cache?: boolean }
+  ): Promise<WorkflowRunRecord> {
+    const res = await fetch(`${BASE_URL}/workflows/runs/${encodeURIComponent(wfRunId)}/rerun`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('Failed to rerun workflow');
+    return await res.json();
+  },
+
+  // === STAGE 7: MODEL REGISTRY & INFERENCE ===
+  async listRegisteredModels(): Promise<RegisteredModelVersion[]> {
+    const res = await fetch(`${BASE_URL}/registry/models`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to load registered models' }));
+      throw new Error(err.detail || 'Failed to load registered models');
+    }
+    return await res.json();
+  },
+
+  async registerModelFromRun(payload: {
+    run_id: string;
+    model_name?: string;
+    stage?: string;
+    description?: string;
+  }): Promise<RegisteredModelVersion> {
+    const res = await fetch(`${BASE_URL}/registry/models/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to register model' }));
+      throw new Error(err.detail || 'Failed to register model');
+    }
+    return await res.json();
+  },
+
+  async updateModelStage(modelVersionId: string, stage: 'staging' | 'production' | 'archived'): Promise<RegisteredModelVersion> {
+    const res = await fetch(`${BASE_URL}/registry/models/${encodeURIComponent(modelVersionId)}/stage`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage })
+    });
+    if (!res.ok) throw new Error('Failed to update model stage');
+    return await res.json();
+  },
+
+  async exportModelBundle(modelVersionId: string): Promise<Record<string, any>> {
+    const res = await fetch(`${BASE_URL}/registry/models/${encodeURIComponent(modelVersionId)}/export`);
+    if (!res.ok) throw new Error('Failed to export model bundle');
+    return await res.json();
+  },
+
+  async predictWithModel(
+    modelVersionId: string,
+    payload: {
+      inputs: number[][];
+      execution_mode: 'sync_local' | 'async_quantum';
+      provider?: string;
+      backend_name?: string;
+      shots?: number;
+    }
+  ): Promise<InferenceLogRecord> {
+    const res = await fetch(`${BASE_URL}/registry/models/${encodeURIComponent(modelVersionId)}/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Inference failed' }));
+      throw new Error(err.detail || 'Inference failed');
+    }
+    return await res.json();
+  },
+
+  async listInferenceLogs(modelVersionId?: string): Promise<InferenceLogRecord[]> {
+    const q = modelVersionId ? `?model_version_id=${encodeURIComponent(modelVersionId)}` : '';
+    const res = await fetch(`${BASE_URL}/registry/inference/logs${q}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to load inference logs' }));
+      throw new Error(err.detail || 'Failed to load inference logs');
+    }
+    return await res.json();
+  },
+
+  async refreshAsyncInference(inferenceId: string): Promise<InferenceLogRecord> {
+    const res = await fetch(`${BASE_URL}/registry/inference/${encodeURIComponent(inferenceId)}`);
+    if (!res.ok) throw new Error('Failed to refresh async inference');
+    return await res.json();
+  },
+
+  // === STAGE 8: TEAM & PLATFORM OPERATIONS ===
+  async getOpsOverview(): Promise<PlatformOpsOverview> {
+    const res = await fetch(`${BASE_URL}/ops/overview`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to load platform operations overview' }));
+      throw new Error(err.detail || 'Failed to load platform operations overview');
+    }
+    return await res.json();
+  },
+
+  async createPlatformUser(payload: { email: string; display_name: string; global_role: string }) {
+    const res = await fetch(`${BASE_URL}/ops/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to create user' }));
+      throw new Error(err.detail || 'Failed to create user');
+    }
+    return await res.json();
+  },
+
+  async createProject(payload: { name: string; description?: string; max_runs?: number; max_shots?: number; max_concurrent_jobs?: number; max_storage_mb?: number }): Promise<PlatformOpsOverview['projects'][number]> {
+    const res = await fetch(`${BASE_URL}/ops/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to create project' }));
+      throw new Error(err.detail || 'Failed to create project');
+    }
+    return await res.json();
+  },
+
+  async updateProjectQuotas(projectId: string, payload: { max_runs: number; max_shots: number; max_concurrent_jobs: number; max_storage_mb: number }) {
+    const res = await fetch(`${BASE_URL}/ops/projects/${encodeURIComponent(projectId)}/quotas`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to update quotas' }));
+      throw new Error(err.detail || 'Failed to update quotas');
+    }
+    return await res.json();
+  },
+
+  async setProjectMemberRole(projectId: string, user_id: string, role: string) {
+    const res = await fetch(`${BASE_URL}/ops/projects/${encodeURIComponent(projectId)}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id, role })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to update member role' }));
+      throw new Error(err.detail || 'Failed to update member role');
+    }
+    return await res.json();
+  },
+
+  async createBackupSnapshot(label: string = 'Manual Platform Snapshot'): Promise<PlatformOpsOverview['backups'][number] & { bundle_json: string }> {
+    const res = await fetch(`${BASE_URL}/ops/backups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to create backup' }));
+      throw new Error(err.detail || 'Failed to create backup');
+    }
+    return await res.json();
   }
 };
 

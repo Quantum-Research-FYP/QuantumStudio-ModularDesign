@@ -16,8 +16,13 @@ services:
     build:
       context: ./simulation-service
     restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
     environment:
       - PYTHONUNBUFFERED=1
+      - MONGODB_URI=mongodb://mongo:27017/quantum_studio
+      - MONGODB_DB_NAME=quantum_studio
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s

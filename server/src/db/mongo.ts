@@ -17,7 +17,7 @@ function maskUri(uri: string): string {
 
 let client: MongoClient | null = null;
 let db: Db | null = null;
-let memoryServer: { stop: () => Promise<boolean> } | null = null;
+let memoryServer: { stop: () => Promise<boolean>; getUri: () => string } | null = null;
 
 /**
  * Initializes the MongoDB client connection.

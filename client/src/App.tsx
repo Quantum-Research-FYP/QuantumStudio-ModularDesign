@@ -70,12 +70,12 @@ export default function App() {
                 <Route path="templates" element={<TemplatesPage />} />
                 <Route path="templates/:templateId" element={<TemplateDetailsPage />} />
                 <Route path="research" element={<ResearchPage />} />
-                <Route path="qml" element={<QmlPage />} />
-                <Route path="qml/*" element={<QmlPage />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="results" element={<ResultsPage />} />
                   <Route path="experiments" element={<ExperimentsPage />} />
                   <Route path="settings" element={<SettingsPage />} />
+                  <Route path="qml" element={<QmlPage />} />
+                  <Route path="qml/*" element={<QmlPage />} />
                 </Route>
                 <Route path="shared/:experimentId" element={<SharedExperimentPage />} />
                 <Route path="login" element={<LoginPage />} />
